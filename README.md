@@ -1,103 +1,89 @@
-# 8-Week RAG Challenge: From Zero to Production-Grade Agentic Systems 🚀
+# 8-Week RAG Challenge
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Ollama](https://img.shields.io/badge/Local%20LLM-Ollama-black.svg)](https://ollama.com/)
+Every layer of a retrieval-augmented generation (RAG) system, built from scratch in Python, one layer a week. Everything runs locally on [Ollama](https://ollama.com/): no cloud APIs, no framework doing the retrieval for you.
 
-An intensive, 8-week engineering sprint designed to build, benchmark, and scale **Retrieval-Augmented Generation (RAG)** systems from first principles.
+Built by [Surender Kumar](https://www.linkedin.com/in/surender-kumar-data) as a build-in-public series. Each week has a LinkedIn write-up explaining the decisions behind the code.
 
-Instead of relying on black-box abstractions, this repository implements each layer of the modern RAG stack step-by-step—progressing from pure vector math and local models to hybrid retrieval, automated evaluation suites, agentic tool routing, and self-healing corrective architectures.
+## What each week adds
 
----
+| Week | Layer | What it does | Key libraries | Run it |
+| --- | --- | --- | --- | --- |
+| 1 | Naive RAG | Chunking with overlap, Nomic embeddings, cosine-similarity search, answers grounded in retrieved chunks with sources | NumPy, Streamlit | `streamlit run week1.py` |
+| 2 | Hybrid search | BM25 keyword search alongside dense vectors, merged with Reciprocal Rank Fusion (k = 60) | rank_bm25 | `streamlit run week2.py` |
+| 3 | Reranking | Metadata pre-filtering, wide first-pass retrieval, then a cross-encoder rerank (`cross-encoder/ms-marco-MiniLM-L-6-v2`) | sentence-transformers | `streamlit run week3.py` |
+| 4 | Evaluation | Golden Q&A set, LLM-as-judge scoring for retrieval hit rate, faithfulness and answer relevance, with judge calibration | Ollama only | `python week4_v2.py` |
+| 5 | Query transformation | Multi-query expansion and HyDE, with a mode that runs standard, multi-query and HyDE retrieval side by side | Streamlit | `streamlit run week5.py` |
+| 6 | Agentic RAG | ReAct loop where the model chooses between a local vector store and live web search, with a step limit | ddgs | `streamlit run week6.py` |
+| 7 | Production API | FastAPI backend with server-sent-event streaming, time-to-first-token reporting and a semantic cache | FastAPI, Uvicorn | `python week7.py` |
+| 8 | Corrective RAG | An LLM grader marks retrieved context CORRECT, AMBIGUOUS or INCORRECT, then answers from documents, rewrites the query and adds web results, or falls back to the web. Shadow mode shows the uncorrected answer beside the corrected one | ddgs, Streamlit | `streamlit run week8.py` |
 
-## 🧭 Repository Architecture & Directory Layout
+## Getting started
 
-Each week lives in its own directory, structured as an independent, reproducible project with its own source code, documentation, and dependencies:
-
-```text
-.
-├── README.md                           # Master repo overview & roadmap
-├── week-01-rag-fundamentals/           # Naive RAG, Chunking, In-memory Vector Search & Local UI
-├── week-02-hybrid-search/              # Sparse (BM25) + Dense retrieval with Reciprocal Rank Fusion (RRF)
-├── week-03-reranking-metadata/         # Two-stage retrieval, Cross-Encoders & Metadata Pre-filtering
-├── week-04-evaluation/                 # Golden datasets, RAGAS metrics & LLM-as-a-Judge test suites
-├── week-05-query-transformation/       # HyDE, Multi-Query expansion & Step-back prompting
-├── week-06-agentic-rag/                # ReAct pattern, Dynamic retrieval gating & Function calling
-├── week-07-production-rag/             # FastAPI backend, Server-Sent Events (SSE) & Semantic Caching
-└── week-08-advanced-architectures/     # Corrective RAG (CRAG) & Graph-enhanced retrieval capstone
-```
-
----
-
-## 🗺️ The 8-Week Curriculum & Roadmap
-
-| Week | Phase | Focus Concepts | Primary Technologies |
-| --- | --- | --- | --- |
-| **Week 1** | **RAG Fundamentals** | Chunking strategies, Vector embeddings, Cosine similarity, Grounded prompting, Document parsing | Python, NumPy, Ollama (`llama3.2`, `nomic-embed-text`), Streamlit |
-| **Week 2** | **Hybrid Search** | Sparse vs. Dense, BM25 algorithm, Score normalization, Reciprocal Rank Fusion (RRF) | Python, Rank-BM25, NumPy |
-| **Week 3** | **Reranking & Metadata** | Bi-encoders vs. Cross-encoders, Two-stage retrieval (over-retrieve & rerank), Metadata filtering | Sentence-Transformers / Cohere / BGE-Reranker |
-| **Week 4** | **Evaluation & Evals** | Retrieval metrics (Hit Rate@k, MRR), Generation metrics (Faithfulness, Relevance), Golden datasets | RAGAS, LLM-as-a-Judge, Pytest |
-| **Week 5** | **Query Transformation** | Multi-Query Expansion, HyDE (Hypothetical Document Embeddings), Step-Back Prompting, Sub-query Decomposition | LangChain / Custom orchestration, Local LLMs |
-| **Week 6** | **Agentic RAG** | ReAct reasoning loops, Autonomous tool calling, Dynamic retrieval gating, Step budgeting | LangGraph / Native tool-calling loops |
-| **Week 7** | **Production RAG** | Streaming endpoints (SSE), Exact & Semantic caching, Latency optimization, Observability | FastAPI, Redis / Qdrant, Uvicorn |
-| **Week 8** | **Advanced Architectures** | Corrective RAG (CRAG), Self-RAG, Knowledge Graphs vs. Flat vector spaces, Fallback routing | NetworkX / Neo4j, CRAG workflow engines |
-
----
-
-## 🚀 Getting Started
-
-### 1. Global Prerequisites
-
-* **Python 3.10+**
-* **Git**
-* **Ollama** (for local model execution): [Download Ollama](https://ollama.com/)
-
-Pull the default local models used across the earlier modules:
+You need Python 3.10+ and Ollama. Pull the two default models:
 
 ```bash
 ollama pull llama3.2
 ollama pull nomic-embed-text
 ```
 
-### 2. Clone the Repository
+Clone the repo:
 
 ```bash
-git clone https://github.com/yourusername/8-week-rag-challenge.git
-cd 8-week-rag-challenge
+git clone https://github.com/surender98/8-Weeks-RAG.git
+cd 8-Weeks-RAG
 ```
 
-### 3. Running an Individual Week
-
-Navigate into any week's directory, follow its local `README.md` for specific package installations, and launch the entry point:
+Each week is a single file in its own folder. Install that week's packages, then run it:
 
 ```bash
-# Example: Running Week 1
 cd week-01-rag-fundamentals
 pip install -r requirements.txt
-streamlit run app.py
+streamlit run week1.py
 ```
 
----
+Weeks 4, 5 and 8 have no `requirements.txt` yet. Install these instead:
 
-## 🧪 Weekly Deep-Dive Prompts
+| Week | Packages |
+| --- | --- |
+| 4 | `pip install ollama` |
+| 5 | `pip install ollama numpy streamlit pypdf` |
+| 8 | `pip install ollama numpy streamlit pypdf ddgs` |
 
-Every week's folder includes a dedicated **LLM Study Prompt** designed to test your theoretical understanding before diving into the code:
+Sample documents are included: `week-01-rag-fundamentals/iso27001.pdf` and the policy, handbook and report PDFs in `week-03-reranking-metadata/sample_docs/`.
 
-* **Week 1:** Vector space geometry, chunking tradeoffs, and parametric vs. non-parametric memory.
-* **Week 2:** BM25 term frequency saturation, length normalization, and rank fusion mechanics.
-* **Week 3:** Cross-encoder attention mechanisms, compute bottlenecks, and stage candidate sizing.
-* **Week 4:** Designing unbiased LLM judges, golden set curation, and statistical drift detection.
-* **Week 5:** Vector alignment between questions and answers, and embedding distributions.
-* **Week 6:** State machines for autonomous agents, memory boundaries, and infinite loop mitigations.
-* **Week 7:** Time-to-First-Token (TTFT) reduction, semantic cache invalidation, and prompt injection hardening.
-* **Week 8:** Graph traversal for multi-hop reasoning and deterministic fallback policies.
+## Week-specific notes
 
----
+**Week 4 (evaluation).** `week4_v2.py` picks a generator and a separate judge model from whatever you have installed in Ollama. Options:
 
-## 📌 Development Principles
+```bash
+python week4_v2.py --generator llama3.2 --judge mistral
+python week4_v2.py --skip-calibration    # skip the judge calibration step
+python week4_v2.py --calibrate-only      # only check the judge against known answers
+```
 
-1. **First-Principles First:** Understand the math and retrieval mechanics before abstracting them behind framework wrappers.
-2. **Deterministic & Grounded:** Build systems with explicit guardrails, zero-temperature generation, and source attribution.
-3. **Measure Everything:** If an architecture change doesn't yield measurable improvements on Hit Rate, MRR, or Faithfulness, it doesn't ship.
-4. **Local & Private:** Prioritize architectures that can run locally on edge hardware before introducing cloud-hosted endpoints.
+Pass thresholds are 0.90 hit rate, 0.95 faithfulness, 0.90 relevance and 0.85 judge agreement. Results are written to `eval_results/`.
 
----
+**Week 7 (production API).** `python week7.py` starts the server at http://127.0.0.1:8000, which serves a small web UI. Main endpoints:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /upload` | Add a PDF to the index |
+| `GET /chat/stream` | Stream an answer token by token (server-sent events) |
+| `GET /cache/stats`, `GET /cache/nearest` | See cache hits and the closest cached question |
+| `POST /cache/threshold` | Change the cache similarity threshold while it runs |
+| `GET /health` | Health check |
+
+The cache holds up to 500 entries for one hour each, evicts the least recently used, and treats a question as a repeat at cosine similarity 0.85.
+
+## What I learned
+
+- **Test thresholds against real data.** My first semantic cache used a 0.95 similarity threshold. With `nomic-embed-text`, real paraphrases scored 0.78 to 0.91, so the cache silently missed them. Measuring real query pairs moved it to 0.85.
+- **Deduplicate by best score.** In multi-query retrieval, keeping the first copy of a chunk dropped chunks that scored higher on a rephrased query.
+- **Rewrite on INCORRECT too.** Standard CRAG diagrams only rewrite the query on AMBIGUOUS. If the internal context is wrong, the original query usually makes a poor web search as well.
+- **Ask a small judge for a reason.** A plain GRADE line plus a REASON line was more reliable from small local models than JSON, and easier to debug.
+
+## Next steps
+
+- Add `requirements.txt` for weeks 4, 5 and 8
+- Package week 7 and week 8 with Docker and host a public demo
+- Publish a results table from the week 4 evaluation suite
