@@ -6,6 +6,22 @@ Built by [Surender Kumar](https://www.linkedin.com/in/surender-kumar-data) as a 
 
 **Live demo of week 8:** [surender-crag.streamlit.app](https://surender-crag.streamlit.app/). Load the sample policy and try the three example questions to see each route.
 
+## How week 8 decides where an answer comes from
+
+```mermaid
+flowchart TD
+    Q[Question] --> R[Retrieve top passages from the vector index]
+    R --> G{LLM grader: do the passages answer it?}
+    G -->|CORRECT| D[Answer from documents only]
+    G -->|AMBIGUOUS| W1[Rewrite question as a search query]
+    G -->|INCORRECT| W2[Rewrite question as a search query]
+    W1 --> S1[DuckDuckGo search]
+    W2 --> S2[DuckDuckGo search]
+    S1 --> F[Answer from documents and web]
+    S2 --> E[Answer from web only]
+    G -.->|not CORRECT, comparison on| P[Plain RAG answer from the same passages, shown side by side]
+```
+
 ## What each week adds
 
 | Week | Layer | What it does | Key libraries | Run it |
