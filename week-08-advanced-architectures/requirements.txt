@@ -1,0 +1,7 @@
+streamlit>=1.40
+numpy
+pypdf
+ddgs
+ollama
+openai>=1.40
+fastembed>=0.4
