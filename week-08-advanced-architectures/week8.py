@@ -330,14 +330,14 @@ Original question: {query}"""
 FINAL_PROMPT_INTERNAL = (
     "You are a helpful assistant. Answer the question using ONLY the internal "
     "context below. Cite the chunk ids. If the context does not answer the "
-    "question, say so plainly.\n\nContext:\n{context}"
+    "question, say so plainly.\n\nContext:\n{context}\n\nQuestion: {query}\n\nAnswer:"
 )
 
 FINAL_PROMPT_WEB = (
     "You are a helpful assistant. The internal knowledge base did not contain "
     "the answer, so the system retrieved external web results. Answer the "
     "question using ONLY the web results below. Mention that the answer came "
-    "from an external source.\n\nWeb results:\n{context}"
+    "from an external source.\n\nWeb results:\n{context}\n\nQuestion: {query}\n\nAnswer:"
 )
 
 FINAL_PROMPT_FUSED = (
@@ -345,12 +345,12 @@ FINAL_PROMPT_FUSED = (
     "so the system combined internal context with external web results. Use "
     "both to answer the question. Clearly indicate which facts came from the "
     "internal documents and which came from the web.\n\n"
-    "Internal context:\n{internal}\n\nWeb results:\n{web}"
+    "Internal context:\n{internal}\n\nWeb results:\n{web}\n\nQuestion: {query}\n\nAnswer:"
 )
 
 SHADOW_PROMPT = (
     "You are a helpful assistant. Answer the question using ONLY the context "
-    "below, even if it does not fully address the question.\n\nContext:\n{context}"
+    "below, even if it does not fully address the question.\n\nContext:\n{context}\n\nQuestion: {query}\n\nAnswer:"
 )
 
 
@@ -552,7 +552,7 @@ def run_crag(
     if result.grade == "CORRECT":
         result.route = "INTERNAL"
         result.final_context = internal_context
-        final_prompt = FINAL_PROMPT_INTERNAL.format(context=internal_context)
+        final_prompt = FINAL_PROMPT_INTERNAL.format(context=internal_context, query=query)
         emit(TraceStep(
             step_num=step_num,
             kind="route",
@@ -612,7 +612,7 @@ def run_crag(
                 f"INTERNAL CONTEXT:\n{internal_context}\n\nEXTERNAL WEB CONTEXT:\n{web_text}"
             )
             final_prompt = FINAL_PROMPT_FUSED.format(
-                internal=internal_context, web=web_text
+                internal=internal_context, web=web_text, query=query
             )
             emit(TraceStep(
                 step_num=step_num,
@@ -630,7 +630,7 @@ def run_crag(
         else:
             result.route = "EXTERNAL"
             result.final_context = f"EXTERNAL WEB CONTEXT:\n{web_text}"
-            final_prompt = FINAL_PROMPT_WEB.format(context=web_text)
+            final_prompt = FINAL_PROMPT_WEB.format(context=web_text, query=query)
             emit(TraceStep(
                 step_num=step_num,
                 kind="route",
@@ -667,7 +667,7 @@ def run_crag(
     # 5. Shadow Generation (Standard RAG comparison)
     if show_shadow and result.grade != "CORRECT" and internal_context:
         t0 = time.perf_counter()
-        shadow_prompt = SHADOW_PROMPT.format(context=internal_context)
+        shadow_prompt = SHADOW_PROMPT.format(context=internal_context, query=query)
         result.shadow_answer = generate(shadow_prompt, llm_model) or "(No shadow answer)"
         emit(TraceStep(
             step_num=step_num,
