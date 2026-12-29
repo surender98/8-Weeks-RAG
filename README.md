@@ -4,6 +4,8 @@ Every layer of a retrieval-augmented generation (RAG) system, built from scratch
 
 Built by [Surender Kumar](https://www.linkedin.com/in/surender-kumar-data) as a build-in-public series. Each week has a LinkedIn write-up explaining the decisions behind the code.
 
+**Live demo of week 8:** [surender-crag.streamlit.app](https://surender-crag.streamlit.app/). Load the sample policy and try the three example questions to see each route.
+
 ## What each week adds
 
 | Week | Layer | What it does | Key libraries | Run it |
@@ -52,7 +54,7 @@ Week 8 can also use a hosted, OpenAI-compatible model (Groq, OpenRouter and othe
 | `LLM_BACKEND` | `ollama` | Set to `openai` to use a hosted model |
 | `LLM_API_KEY` | none | API key for the hosted model |
 | `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Any OpenAI-compatible endpoint |
-| `LLM_MODEL` | `llama-3.1-8b-instant` | Model name at that endpoint |
+| `LLM_MODEL` | `openai/gpt-oss-20b` | Model name at that endpoint |
 | `EMBED_MODEL` | `BAAI/bge-small-en-v1.5` | fastembed embedding model |
 | `MAX_QUERIES_PER_SESSION` | `20` | Question limit per browser session in hosted mode |
 
@@ -106,6 +108,5 @@ The cache holds up to 500 entries for one hour each, evicts the least recently u
 
 ## Next steps
 
-- Host the week 8 demo on Streamlit Community Cloud
 - Package week 7 with Docker
 - Publish a results table from the week 4 evaluation suite
