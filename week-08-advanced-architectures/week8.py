@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-import ollama
 import streamlit as st
+
+try:
+    import ollama
+except ImportError:
+    ollama = None
 
 try:
     from pypdf import PdfReader
@@ -32,7 +37,19 @@ except ImportError:
         _DDG_PKG = None
 
 
-DEFAULT_EMBED_MODEL = "nomic-embed-text"
+# Model backend
+# LLM_BACKEND=ollama (default): everything runs locally through Ollama.
+# LLM_BACKEND=openai: chat goes to any OpenAI-compatible API (Groq, OpenRouter, ...)
+#   and embeddings run on CPU with fastembed, so the app can be hosted without a GPU.
+LLM_BACKEND = os.getenv("LLM_BACKEND", "ollama").strip().lower()
+HOSTED = LLM_BACKEND == "openai"
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+HOSTED_LLM_MODEL = os.getenv("LLM_MODEL", "llama-3.1-8b-instant")
+HOSTED_EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+MAX_QUERIES_PER_SESSION = int(os.getenv("MAX_QUERIES_PER_SESSION", "20"))
+
+DEFAULT_EMBED_MODEL = HOSTED_EMBED_MODEL if HOSTED else "nomic-embed-text"
 PREFERRED_LLM = ["llama3.2", "llama3.1", "llama3", "mistral", "qwen2.5", "phi3"]
 TOP_K = 4
 CHUNK_SIZE = 500
@@ -70,8 +87,49 @@ def format_html_text(text: Any) -> str:
     return html.escape(str(text)).replace("\n", "<br>")
 
 
+@st.cache_resource(show_spinner=False)
+def _openai_client():
+    from openai import OpenAI
+    return OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
+
+
+@st.cache_resource(show_spinner="Loading embedding model...")
+def _fastembed_model(name: str):
+    from fastembed import TextEmbedding
+    return TextEmbedding(model_name=name)
+
+
+def chat_completion(model: str, prompt: str, temperature: float) -> str:
+    """One chat call, routed to Ollama or to an OpenAI-compatible API."""
+    if HOSTED:
+        resp = _openai_client().chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=temperature,
+        )
+        return (resp.choices[0].message.content or "").strip()
+    resp = ollama.chat(
+        model=model,
+        messages=[{"role": "user", "content": prompt}],
+        options={"temperature": temperature},
+    )
+    return (_get(_get(resp, "message", {}), "content", "") or "").strip()
+
+
+def backend_ready() -> Tuple[bool, str]:
+    if HOSTED:
+        if not LLM_API_KEY:
+            return False, "LLM_API_KEY is not set. Add it as a secret to use the hosted model."
+        return True, ""
+    if ollama is None:
+        return False, "The ollama package is not installed. Run `pip install ollama`."
+    return True, ""
+
+
 @st.cache_data(ttl=20, show_spinner=False)
 def list_ollama_models() -> List[str]:
+    if HOSTED or ollama is None:
+        return []
     try:
         resp = ollama.list()
         models = _get(resp, "models", []) or []
@@ -148,6 +206,9 @@ def chunk_text(
 
 @st.cache_data(show_spinner=False, max_entries=10_000)
 def get_embedding(text: str, model: str) -> List[float]:
+    if HOSTED:
+        vec = next(iter(_fastembed_model(model).embed([text])))
+        return [float(x) for x in vec]
     resp = ollama.embeddings(model=model, prompt=text)
     return [float(x) for x in (_get(resp, "embedding", []) or [])]
 
@@ -308,12 +369,7 @@ def grade_context(query: str, context: str, llm_model: str) -> Tuple[str, str]:
         return "INCORRECT", "No internal chunks were retrieved."
     prompt = GRADER_PROMPT.format(query=query, context=context)
     try:
-        resp = ollama.chat(
-            model=llm_model,
-            messages=[{"role": "user", "content": prompt}],
-            options={"temperature": 0.0},
-        )
-        raw = _get(_get(resp, "message", {}), "content", "")
+        raw = chat_completion(llm_model, prompt, 0.0)
         return parse_grade(raw)
     except Exception as exc:
         return "AMBIGUOUS", f"Grader failed: {exc}"
@@ -322,12 +378,7 @@ def grade_context(query: str, context: str, llm_model: str) -> Tuple[str, str]:
 def rewrite_query(query: str, llm_model: str) -> str:
     prompt = REWRITE_PROMPT.format(query=query)
     try:
-        resp = ollama.chat(
-            model=llm_model,
-            messages=[{"role": "user", "content": prompt}],
-            options={"temperature": 0.2},
-        )
-        out = _get(_get(resp, "message", {}), "content", "").strip()
+        out = chat_completion(llm_model, prompt, 0.2)
         return out.strip("\"'`") or query
     except Exception:
         return query
@@ -388,12 +439,7 @@ def build_internal_context(retrieved: List[Tuple[Dict[str, Any], float]]) -> str
 
 def generate(prompt: str, llm_model: str) -> str:
     try:
-        resp = ollama.chat(
-            model=llm_model,
-            messages=[{"role": "user", "content": prompt}],
-            options={"temperature": 0.2},
-        )
-        return _get(_get(resp, "message", {}), "content", "").strip()
+        return chat_completion(llm_model, prompt, 0.2)
     except Exception as exc:
         return f"Generation failed: {exc}"
 
@@ -1398,14 +1444,18 @@ if "active_query" not in st.session_state:
 
 
 available_models = list_ollama_models()
-ollama_ok = len(available_models) > 0
-default_llm = pick_model(available_models, PREFERRED_LLM) or "llama3.2"
+backend_ok, backend_error = backend_ready()
+ollama_ok = backend_ok if HOSTED else (backend_ok and len(available_models) > 0)
+default_llm = HOSTED_LLM_MODEL if HOSTED else (pick_model(available_models, PREFERRED_LLM) or "llama3.2")
 
 
 # Sidebar Configuration
 with st.sidebar:
     st.markdown("### ⚙️ Inference Models")
-    if ollama_ok:
+    if HOSTED:
+        llm_model = default_llm
+        st.caption(f"Hosted LLM: `{llm_model}`")
+    elif ollama_ok:
         llm_model = st.selectbox(
             "Local LLM",
             available_models,
@@ -1420,7 +1470,7 @@ with st.sidebar:
     embed_model = st.text_input(
         "Embedding Model",
         value=DEFAULT_EMBED_MODEL,
-        help="Ollama embedding model used for vector representations.",
+        help="Embedding model used for vector representations (Ollama locally, fastembed when hosted).",
         key="input_embed_model",
     )
 
@@ -1499,7 +1549,10 @@ if sample_clicked:
 
 # Top Navigation / Hero Header
 status_cls = "online" if ollama_ok else "offline"
-status_txt = f"Ollama Online ({llm_model})" if ollama_ok else "Ollama Disconnected"
+if HOSTED:
+    status_txt = f"Hosted model ({llm_model})" if ollama_ok else "Hosted model not configured"
+else:
+    status_txt = f"Ollama Online ({llm_model})" if ollama_ok else "Ollama Disconnected"
 
 st.markdown(
     f'<div class="top-banner">'
@@ -1522,10 +1575,13 @@ st.markdown(
 
 
 if not ollama_ok:
-    st.error(
-        "🚨 Cannot connect to Ollama service or no models are installed. "
-        "Please launch `ollama serve` and pull a model such as `ollama pull llama3.2` and `ollama pull nomic-embed-text`."
-    )
+    if HOSTED:
+        st.error(f"🚨 {backend_error}")
+    else:
+        st.error(
+            "🚨 Cannot connect to Ollama service or no models are installed. "
+            "Please launch `ollama serve` and pull a model such as `ollama pull llama3.2` and `ollama pull nomic-embed-text`."
+        )
     st.stop()
 
 
@@ -1565,7 +1621,7 @@ if process_clicked:
                 st.session_state.vector_store.add_chunks(all_chunks, embed_model, _cb)
             except Exception as exc:
                 embed_progress.empty()
-                st.error(f"Embedding failed: {exc}. Please verify `ollama pull {embed_model}` is installed.")
+                st.error(f"Embedding failed: {exc}." + ("" if HOSTED else f" Please verify `ollama pull {embed_model}` is installed."))
                 st.stop()
 
             embed_progress.empty()
@@ -1772,7 +1828,12 @@ if has_index:
         with col_hint:
             st.caption("Press **Enter** or click to evaluate retrieval, assess sufficiency, and execute dynamic routing.")
 
+    if submitted and user_query.strip() and HOSTED and st.session_state.get("query_count", 0) >= MAX_QUERIES_PER_SESSION:
+        st.warning(f"This public demo allows {MAX_QUERIES_PER_SESSION} questions per session. Clone the repo to run it without limits.")
+        submitted = False
+
     if submitted and user_query.strip():
+        st.session_state.query_count = st.session_state.get("query_count", 0) + 1
         st.session_state.active_query = user_query
         st.session_state.last_result = None
 
