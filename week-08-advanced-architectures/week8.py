@@ -482,14 +482,14 @@ def run_crag(
     emit(TraceStep(
         step_num=step_num,
         kind="retrieve",
-        title="Vector Knowledge Retrieval",
-        headline=f"Scanned {vector_store.size} vector records · Pulled top {len(retrieved)} matches",
+        title="Retrieve passages",
+        headline=f"Top {len(retrieved)} of {vector_store.size} chunks",
         human_narrative=(
-            f"The system embedded your query with '{embed_model}' and computed cosine similarity "
-            f"against all {vector_store.size} indexed document chunks. It selected the top {len(retrieved)} "
-            f"most relevant passages (peak similarity score: {top_score:.3f})."
+            f"Your question was embedded with {embed_model} and compared with all {vector_store.size} "
+            f"chunks by cosine similarity. The {len(retrieved)} closest passages were kept "
+            f"(best match {top_score:.3f})."
         ),
-        tag=f"{len(retrieved)} Chunks",
+        tag=f"{len(retrieved)} passages",
         badge_type="info",
         latency_s=time.perf_counter() - t0,
         details=f"Retrieved chunk IDs: {', '.join(c[0]['chunk_id'] for c in retrieved)}\n\nContext preview:\n" + internal_context[:500] + ("..." if len(internal_context) > 500 else ""),
@@ -503,10 +503,10 @@ def run_crag(
         emit(TraceStep(
             step_num=step_num,
             kind="grade",
-            title="Retrieval Quality Assessment",
-            headline="Evaluator Verdict: INCORRECT (No context)",
-            human_narrative="No document chunks were found. The evaluator marked retrieval as INCORRECT and triggered the external search fallback.",
-            tag="INCORRECT",
+            title="Grade the passages",
+            headline="No passages to grade",
+            human_narrative="Nothing was retrieved, so the passages were marked Incorrect and the question went to web search.",
+            tag="Incorrect",
             badge_type="danger",
             latency_s=0.0,
             details=result.reasoning,
@@ -519,30 +519,29 @@ def run_crag(
 
         if grade == "CORRECT":
             human_msg = (
-                "The evaluator confirmed the internal document chunks contain complete, factual answers "
-                "to your question. External search is bypassed to ensure maximum grounding and zero web noise."
+                "The grader found that the passages answer the question, so no web search was needed."
             )
             b_type = "success"
         elif grade == "AMBIGUOUS":
             human_msg = (
-                f"The evaluator determined that the retrieved context is on-topic but incomplete: {reason}. "
-                "To provide an accurate answer, it triggered a hybrid fusion fallback to supplement internal facts with live web search."
+                f"The passages are on topic but incomplete: {reason.rstrip('.')}. "
+                "The answer will combine them with web search results."
             )
             b_type = "warning"
         else:
             human_msg = (
-                f"The evaluator concluded that the internal documents do NOT contain facts relevant to this question: {reason}. "
-                "To prevent silent hallucinations or false refusals, the system discarded the internal context and routed to full external search."
+                f"The passages don't answer this question: {reason.rstrip('.')}. "
+                "They were set aside, and the answer will come from web search only."
             )
             b_type = "danger"
 
         emit(TraceStep(
             step_num=step_num,
             kind="grade",
-            title="Retrieval Quality Assessment",
-            headline=f"Evaluator Verdict: {grade}",
+            title="Grade the passages",
+            headline=f"Verdict: {grade.capitalize()}",
             human_narrative=human_msg,
-            tag=grade,
+            tag=grade.capitalize(),
             badge_type=b_type,
             latency_s=time.perf_counter() - t0,
             details=f"Evaluator Rationale:\n{reason}\n\nEvaluator Prompt Context Inspected:\n{internal_context[:400]}...",
@@ -557,13 +556,13 @@ def run_crag(
         emit(TraceStep(
             step_num=step_num,
             kind="route",
-            title="Dynamic Architecture Routing",
-            headline="Routed to Strategy: INTERNAL ONLY",
-            human_narrative="Confidence in internal evidence is high. Routing directly to internal document synthesis with strict chunk citations.",
-            tag="INTERNAL",
+            title="Choose the route",
+            headline="Documents only",
+            human_narrative="The answer is written from the retrieved passages, with citations to each one.",
+            tag="Documents only",
             badge_type="success",
             latency_s=0.0,
-            details="Grounded exclusively in indexed PDF chunks. Web fallback bypassed.",
+            details="Only indexed document chunks were used. No web search ran.",
         ))
         step_num += 1
     else:
@@ -574,11 +573,11 @@ def run_crag(
         emit(TraceStep(
             step_num=step_num,
             kind="rewrite",
-            title="Search Query Optimization",
-            headline=f'Transformed query ➔ "{rewritten}"',
+            title="Rewrite the question for search",
+            headline=f'"{rewritten}"',
             human_narrative=(
-                "Conversational questions often produce poor search engine results. The LLM stripped conversational "
-                "framing and generated a keyword-dense search query optimized for external search engines."
+                "Questions written for a person often make poor search queries, so the model rewrote it "
+                "as a short keyword query."
             ),
             tag="Rewritten",
             badge_type="purple",
@@ -595,13 +594,12 @@ def run_crag(
         emit(TraceStep(
             step_num=step_num,
             kind="web",
-            title="Live Web Knowledge Discovery",
-            headline=f"Retrieved {len(raw_items)} live results via search engine",
+            title="Search the web",
+            headline=f"{len(raw_items)} results from DuckDuckGo",
             human_narrative=(
-                f"Dispatched the optimized search query to DuckDuckGo API and gathered {len(raw_items)} live web results "
-                f"to bridge knowledge gaps with verified real-world facts."
+                f"The rewritten query was sent to DuckDuckGo, which returned {len(raw_items)} results."
             ),
-            tag=f"{len(raw_items)} Web Results",
+            tag=f"{len(raw_items)} results",
             badge_type="purple",
             latency_s=time.perf_counter() - t0,
             details=web_text[:800] + ("..." if len(web_text) > 800 else ""),
@@ -619,13 +617,12 @@ def run_crag(
             emit(TraceStep(
                 step_num=step_num,
                 kind="route",
-                title="Dynamic Architecture Routing",
-                headline="Routed to Strategy: FUSED HYBRID (Internal + Web)",
+                title="Choose the route",
+                headline="Documents and web",
                 human_narrative=(
-                    "The system combined the verified internal document chunks with fresh external search snippets, "
-                    "instructing the generator to clearly cite which facts originate from internal docs vs external web."
+                    "The answer combines the document passages with the web results, and says which facts came from where."
                 ),
-                tag="FUSED",
+                tag="Documents and web",
                 badge_type="warning",
                 latency_s=0.0,
                 details="Fused Context:\nInternal chunks + DuckDuckGo search snippets combined into synthesis prompt.",
@@ -637,13 +634,12 @@ def run_crag(
             emit(TraceStep(
                 step_num=step_num,
                 kind="route",
-                title="Dynamic Architecture Routing",
-                headline="Routed to Strategy: EXTERNAL ONLY (Full Fallback)",
+                title="Choose the route",
+                headline="Web only",
                 human_narrative=(
-                    "The system rejected the internal document context as off-topic to eliminate hallucination risks, "
-                    "routing synthesis exclusively to verified external web search results."
+                    "The document passages were off topic, so the answer uses web results only."
                 ),
-                tag="EXTERNAL",
+                tag="Web only",
                 badge_type="danger",
                 latency_s=0.0,
                 details="External Context:\nInternal context rejected. Using external search snippets exclusively.",
@@ -656,13 +652,12 @@ def run_crag(
     emit(TraceStep(
         step_num=step_num,
         kind="answer",
-        title="Grounded Answer Synthesis",
-        headline="Final answer synthesized with strict attribution",
+        title="Write the answer",
+        headline="Answer written with sources",
         human_narrative=(
-            f"The LLM ({llm_model}) synthesized the final response using only the validated and routed context. "
-            f"Strict grounding rules were enforced to eliminate hallucinations."
+            f"{llm_model} wrote the answer from the context chosen above, and was told to use nothing else."
         ),
-        tag="Completed",
+        tag="Done",
         badge_type="success",
         latency_s=time.perf_counter() - t0,
         details=f"Synthesized Prompt ({len(final_prompt)} chars):\n" + final_prompt[:400] + "...",
@@ -677,13 +672,13 @@ def run_crag(
         emit(TraceStep(
             step_num=step_num,
             kind="shadow",
-            title="Shadow Benchmark (Naive Standard RAG)",
-            headline="Unguided baseline generated for comparative failure analysis",
+            title="Uncorrected answer, for comparison",
+            headline="What plain RAG would have said",
             human_narrative=(
-                "To demonstrate what a standard naive RAG system would have done, the model answered using only "
-                "the inadequate internal context without CRAG's corrective evaluation. This highlights silent failures and hallucinations."
+                "The model also answered from the original passages with no grading, as a plain RAG system would. "
+                "Compare it with the graded answer to see what the correction changed."
             ),
-            tag="Naive Baseline",
+            tag="Comparison",
             badge_type="warning",
             latency_s=time.perf_counter() - t0,
             details=f"Naive Prompt Output:\n{result.shadow_answer}",
@@ -694,749 +689,131 @@ def run_crag(
 
 
 st.set_page_config(
-    page_title="Corrective RAG (CRAG) Studio",
-    page_icon="🛡️",
+    page_title="Corrective RAG",
+    page_icon="📄",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 CUSTOM_CSS = """
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,700;0,800;1,400&display=swap');
 
-    :root {
-        --bg: #080a10;
-        --bg-elevated: #0d111c;
-        --surface: #111624;
-        --surface-card: #151b2c;
-        --surface-card-hover: #1b2339;
-        --surface-sunken: #090c15;
-        --border: rgba(255, 255, 255, 0.08);
-        --border-subtle: rgba(255, 255, 255, 0.04);
-        --border-strong: rgba(255, 255, 255, 0.16);
-        
-        --text: #f1f5f9;
-        --text-secondary: #94a3b8;
-        --muted: #64748b;
-        --muted-dim: #475569;
-        
-        --primary: #3b82f6;
-        --primary-glow: rgba(59, 130, 246, 0.25);
-        --accent-cyan: #0ea5e9;
-        --accent-cyan-soft: rgba(14, 165, 233, 0.12);
-        
-        --good: #10b981;
-        --good-glow: rgba(16, 185, 129, 0.15);
-        --good-border: rgba(16, 185, 129, 0.35);
-        
-        --warn: #f59e0b;
-        --warn-glow: rgba(245, 158, 11, 0.15);
-        --warn-border: rgba(245, 158, 11, 0.35);
-        
-        --bad: #f43f5e;
-        --bad-glow: rgba(244, 63, 94, 0.15);
-        --bad-border: rgba(244, 63, 94, 0.35);
-        
-        --purple: #8b5cf6;
-        --purple-glow: rgba(139, 92, 246, 0.15);
-        --purple-border: rgba(139, 92, 246, 0.35);
-        
-        --radius-sm: 8px;
-        --radius: 12px;
-        --radius-lg: 16px;
-        --radius-xl: 20px;
-        
-        --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.4);
-        --shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.6);
-        --shadow-glow: 0 0 25px rgba(59, 130, 246, 0.15);
-    }
+:root {
+    --ink: #18233A;
+    --muted: #5B6577;
+    --rule: #D8DEE8;
+    --paper: #FFFFFF;
+    --wash: #F3F5F8;
+    --pass: #1F7A4D;
+    --review: #A15C07;
+    --fail: #B42318;
+}
 
-    html, body, [class*="css"] {
-        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
+html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea, select {
+    font-family: 'Public Sans', system-ui, sans-serif !important;
+}
+.stApp { background: var(--paper); color: var(--ink); }
+.block-container { max-width: 1080px; padding-top: 2.5rem; padding-bottom: 4rem; }
+section[data-testid="stSidebar"] { background: var(--wash); border-right: 1px solid var(--rule); }
+section[data-testid="stSidebar"] h3 { font-size: 0.95rem; font-weight: 700; color: var(--ink); margin: 1.4rem 0 0.4rem; }
+section[data-testid="stSidebar"] label, section[data-testid="stSidebar"] .stCaption, section[data-testid="stSidebar"] p { color: var(--ink) !important; }
 
-    code, pre, .mono-font {
-        font-family: 'JetBrains Mono', monospace !important;
-    }
+.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {
+    border-radius: 4px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink);
+    font-weight: 500; box-shadow: none;
+}
+.stButton > button:hover, .stDownloadButton > button:hover, .stFormSubmitButton > button:hover {
+    background: var(--wash); color: var(--ink); border-color: var(--ink);
+}
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primaryFormSubmit"], .stFormSubmitButton > button[kind="primary"] {
+    background: var(--ink); color: var(--paper); border-color: var(--ink);
+}
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primaryFormSubmit"]:hover {
+    background: #26365A; color: var(--paper);
+}
+.stButton > button[kind="primary"] p, .stFormSubmitButton > button p { color: inherit !important; }
+button:focus-visible { outline: 2px solid var(--ink) !important; outline-offset: 2px; }
+div[data-testid="stForm"] { border: none; padding: 0; }
+.stTextInput input { border-radius: 4px; border-color: var(--ink); font-size: 1.05rem; padding: 0.7rem 0.8rem; }
 
-    .stApp {
-        background: radial-gradient(1400px 800px at 20% -10%, #151d32 0%, #080a10 65%);
-        color: var(--text);
-    }
+/* Header */
+.app-title { font-size: 2.75rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; margin: 0 0 0.6rem; color: var(--ink); }
+.app-lede { font-size: 1.1rem; line-height: 1.55; color: var(--muted); max-width: 62ch; margin: 0 0 0.5rem; }
+.app-model { font-size: 0.85rem; color: var(--muted); margin: 0 0 2rem; }
+.app-model strong { color: var(--ink); font-weight: 500; }
 
-    .block-container {
-        padding-top: 1.5rem !important;
-        padding-bottom: 4rem !important;
-        max-width: 1300px !important;
-    }
+/* Route strip */
+.route-strip { display: flex; align-items: stretch; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin: 0 0 1.75rem; }
+.route-label { padding: 0.85rem 1rem 0.85rem 0; color: var(--muted); font-size: 0.9rem; min-width: 11rem; }
+.route-option { flex: 1; padding: 0.85rem 1rem; border-left: 1px solid var(--rule); color: var(--muted); font-size: 0.95rem; }
+.route-option.on { color: var(--paper); font-weight: 700; }
+.route-option.on.CORRECT { background: var(--pass); }
+.route-option.on.AMBIGUOUS { background: var(--review); }
+.route-option.on.INCORRECT { background: var(--fail); }
 
-    /* Sidebar Styling */
-    section[data-testid="stSidebar"] {
-        background-color: var(--surface) !important;
-        border-right: 1px solid var(--border) !important;
-    }
-    section[data-testid="stSidebar"] hr {
-        border-color: var(--border) !important;
-        margin: 1.2rem 0 !important;
-    }
-    section[data-testid="stSidebar"] h3 {
-        font-size: 0.72rem !important;
-        font-weight: 800 !important;
-        letter-spacing: 0.12em !important;
-        text-transform: uppercase !important;
-        color: var(--accent-cyan) !important;
-        margin: 1.2rem 0 0.5rem 0 !important;
-    }
+.examples-label { font-size: 0.9rem; color: var(--muted); margin: 0 0 0.4rem; }
 
-    /* Top Navigation Banner */
-    .top-banner {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1.5rem;
-        padding: 1.2rem 1.6rem;
-        background: linear-gradient(135deg, rgba(21, 27, 44, 0.85) 0%, rgba(13, 17, 28, 0.85) 100%);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-xl);
-        margin-bottom: 1.5rem;
-        box-shadow: var(--shadow);
-    }
-    .brand-section {
-        display: flex;
-        align-items: center;
-        gap: 1.1rem;
-    }
-    .brand-shield {
-        width: 46px;
-        height: 46px;
-        border-radius: 14px;
-        background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 1.5rem;
-        box-shadow: 0 8px 24px -4px rgba(14, 165, 233, 0.45);
-        border: 1px solid rgba(255, 255, 255, 0.25);
-    }
-    .brand-title {
-        font-size: 1.4rem;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        margin: 0;
-        background: linear-gradient(90deg, #ffffff 0%, #cbd5e1 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-    }
-    .brand-sub {
-        font-size: 0.82rem;
-        color: var(--text-secondary);
-        margin-top: 0.2rem;
-        font-weight: 500;
-    }
-    .badge-status {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.4rem 0.9rem;
-        border-radius: 9999px;
-        font-size: 0.76rem;
-        font-weight: 700;
-        letter-spacing: 0.02em;
-    }
-    .badge-status.online {
-        background: var(--good-glow);
-        border: 1px solid var(--good-border);
-        color: var(--good);
-    }
-    .badge-status.offline {
-        background: var(--bad-glow);
-        border: 1px solid var(--bad-border);
-        color: var(--bad);
-    }
-    .pulse-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: currentColor;
-        box-shadow: 0 0 10px currentColor;
-        animation: pulse 2s infinite ease-in-out;
-    }
-    @keyframes pulse {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.4; transform: scale(0.85); }
-    }
+/* Verdict */
+.verdict { display: grid; grid-template-columns: minmax(14rem, auto) 1fr; gap: 0 2.5rem; align-items: baseline; margin: 2.25rem 0 0.75rem; }
+.verdict-label { font-size: 0.9rem; color: var(--muted); grid-column: 1 / -1; margin-bottom: 0.2rem; }
+.verdict-grade { font-size: 3.5rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+.verdict-grade.CORRECT { color: var(--pass); }
+.verdict-grade.AMBIGUOUS { color: var(--review); }
+.verdict-grade.INCORRECT { color: var(--fail); }
+.verdict-reason { font-size: 1.15rem; line-height: 1.5; color: var(--ink); max-width: 60ch; }
+.facts { display: flex; flex-wrap: wrap; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin: 1.25rem 0 2rem; }
+.fact { padding: 0.75rem 1.5rem 0.75rem 0; margin-right: 1.5rem; border-right: 1px solid var(--rule); font-size: 0.95rem; color: var(--muted); }
+.fact:last-child { border-right: none; }
+.fact strong { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 
-    /* Decision Architecture Diagram Bar */
-    .arch-diagram-card {
-        background: var(--surface-card);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-lg);
-        padding: 1.1rem 1.4rem;
-        margin-bottom: 1.4rem;
-        box-shadow: var(--shadow-sm);
-    }
-    .arch-diagram-title {
-        font-size: 0.7rem;
-        font-weight: 800;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: var(--muted);
-        margin-bottom: 0.9rem;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-    }
-    .arch-flow-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.5rem;
-        flex-wrap: wrap;
-    }
-    .flow-node {
-        flex: 1;
-        min-width: 120px;
-        background: var(--surface-sunken);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 0.65rem 0.85rem;
-        text-align: center;
-        transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .flow-node.active-path {
-        border-color: var(--primary);
-        background: linear-gradient(180deg, rgba(59, 130, 246, 0.16) 0%, rgba(13, 17, 28, 0.85) 100%);
-        box-shadow: 0 0 16px rgba(59, 130, 246, 0.3);
-    }
-    .flow-node.correct {
-        border-color: var(--good);
-        background: var(--good-glow);
-        box-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
-    }
-    .flow-node.ambiguous {
-        border-color: var(--warn);
-        background: var(--warn-glow);
-        box-shadow: 0 0 16px rgba(245, 158, 11, 0.25);
-    }
-    .flow-node.incorrect {
-        border-color: var(--bad);
-        background: var(--bad-glow);
-        box-shadow: 0 0 16px rgba(244, 63, 94, 0.25);
-    }
-    .flow-node-step {
-        font-size: 0.64rem;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        color: var(--muted);
-        font-weight: 700;
-    }
-    .flow-node-name {
-        font-size: 0.82rem;
-        font-weight: 800;
-        color: var(--text);
-        margin-top: 0.2rem;
-    }
-    .flow-arrow {
-        color: var(--muted-dim);
-        font-size: 1rem;
-        font-weight: 800;
-        padding: 0 0.15rem;
-    }
+/* Answers */
+.answer h4, .compare h4 { font-size: 1rem; font-weight: 700; color: var(--ink); margin: 0 0 0.5rem; }
+.answer-text { font-size: 1.08rem; line-height: 1.65; color: var(--ink); max-width: 70ch; }
+.compare { padding-left: 1rem; border-left: 3px solid var(--rule); }
+.compare.uncorrected { border-left-color: var(--fail); }
+.compare.uncorrected .answer-text { color: var(--muted); }
+.compare-note { font-size: 0.9rem; color: var(--muted); margin: 0 0 0.6rem; }
 
-    /* Metric Strip */
-    .metric-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 0.85rem;
-        margin-bottom: 1.4rem;
-    }
-    @media (max-width: 768px) {
-        .metric-grid { grid-template-columns: repeat(2, 1fr); }
-    }
-    .metric-card {
-        background: var(--surface-card);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 0.9rem 1.2rem;
-        box-shadow: var(--shadow-sm);
-    }
-    .metric-label {
-        font-size: 0.66rem;
-        font-weight: 800;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: var(--muted);
-        margin-bottom: 0.3rem;
-    }
-    .metric-value {
-        font-size: 1.25rem;
-        font-weight: 800;
-        letter-spacing: -0.02em;
-    }
-    .metric-value.good { color: var(--good); }
-    .metric-value.warn { color: var(--warn); }
-    .metric-value.bad { color: var(--bad); }
-    .metric-value.cyan { color: var(--accent-cyan); }
-    .metric-value.purple { color: var(--purple); }
+/* Steps */
+.steps { list-style: none; margin: 0.5rem 0 0; padding: 0; counter-reset: step; }
+.steps li.step { position: relative; list-style: none; padding: 0 0 1.4rem 2.4rem !important; border-left: 1px solid var(--rule); margin: 0 0 0 0.8rem !important; }
+.steps li.step:last-child { border-left-color: transparent; }
+.steps li.step::before { counter-increment: step; content: counter(step); position: absolute; left: -0.8rem; top: 0; width: 1.6rem; height: 1.6rem; border-radius: 50%;
+    background: var(--paper); border: 1px solid var(--ink); color: var(--ink); font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.step-head { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+.step-title { font-weight: 700; font-size: 1rem; color: var(--ink); }
+.step-meta { font-size: 0.85rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.step-meta .tag { font-weight: 700; margin-right: 0.75rem; }
+.tag.success { color: var(--pass); } .tag.warning { color: var(--review); } .tag.danger { color: var(--fail); } .tag.info, .tag.purple { color: var(--ink); }
+.step-headline { font-size: 0.92rem; color: var(--muted); margin: 0.15rem 0 0.35rem; }
+.step-text { font-size: 0.98rem; line-height: 1.55; color: var(--ink); max-width: 72ch; }
+.step details { margin-top: 0.4rem; }
+.step summary { cursor: pointer; font-size: 0.88rem; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.step details > div { margin-top: 0.5rem; padding: 0.75rem; background: var(--wash); font-size: 0.85rem; line-height: 1.5; color: var(--ink); white-space: normal; }
 
-    /* Grade Evaluation Banner */
-    .eval-card {
-        position: relative;
-        padding: 1.3rem 1.6rem;
-        border-radius: var(--radius-lg);
-        border: 1px solid var(--border);
-        margin-bottom: 1.4rem;
-        overflow: hidden;
-    }
-    .eval-card::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 0;
-        bottom: 0;
-        width: 5px;
-    }
-    .eval-card.CORRECT {
-        background: linear-gradient(180deg, var(--good-glow) 0%, rgba(17, 22, 36, 0.95) 100%);
-        border-color: var(--good-border);
-    }
-    .eval-card.CORRECT::before { background: var(--good); box-shadow: 0 0 14px var(--good); }
-    .eval-card.AMBIGUOUS {
-        background: linear-gradient(180deg, var(--warn-glow) 0%, rgba(17, 22, 36, 0.95) 100%);
-        border-color: var(--warn-border);
-    }
-    .eval-card.AMBIGUOUS::before { background: var(--warn); box-shadow: 0 0 14px var(--warn); }
-    .eval-card.INCORRECT {
-        background: linear-gradient(180deg, var(--bad-glow) 0%, rgba(17, 22, 36, 0.95) 100%);
-        border-color: var(--bad-border);
-    }
-    .eval-card.INCORRECT::before { background: var(--bad); box-shadow: 0 0 14px var(--bad); }
+/* Passages and web results */
+.row-item { padding: 0.9rem 0; border-bottom: 1px solid var(--rule); }
+.row-meta { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.35rem; font-variant-numeric: tabular-nums; }
+.row-text { font-size: 0.95rem; line-height: 1.55; color: var(--ink); max-width: 75ch; }
+.score-bar { height: 3px; background: var(--rule); margin-top: 0.6rem; max-width: 24rem; }
+.score-bar > div { height: 3px; background: var(--ink); }
+.row-title { font-weight: 700; color: var(--ink); margin-bottom: 0.25rem; }
+.row-link { font-size: 0.85rem; color: var(--ink); word-break: break-all; }
 
-    .eval-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        margin-bottom: 0.75rem;
-        flex-wrap: wrap;
-    }
-    .eval-grade-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.6rem;
-        font-size: 1.35rem;
-        font-weight: 800;
-        letter-spacing: -0.02em;
-    }
-    .eval-card.CORRECT .eval-grade-pill { color: var(--good); }
-    .eval-card.AMBIGUOUS .eval-grade-pill { color: var(--warn); }
-    .eval-card.INCORRECT .eval-grade-pill { color: var(--bad); }
+/* Empty state */
+.empty { border-top: 1px solid var(--rule); padding-top: 1.75rem; margin-top: 0.5rem; }
+.empty h2 { font-size: 1.5rem; font-weight: 800; color: var(--ink); margin: 0 0 0.4rem; letter-spacing: -0.01em; }
+.empty p { font-size: 1.05rem; color: var(--muted); max-width: 60ch; margin: 0 0 1.25rem; line-height: 1.55; }
 
-    .eval-route-badge {
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.74rem;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        padding: 0.35rem 0.75rem;
-        border-radius: var(--radius-sm);
-        background: var(--surface-sunken);
-        border: 1px solid var(--border-strong);
-        color: var(--text-secondary);
-    }
-    .eval-reasoning {
-        color: var(--text-secondary);
-        font-size: 0.94rem;
-        line-height: 1.6;
-    }
-
-    /* Answer Cards */
-    .answer-card {
-        background: linear-gradient(180deg, #171e30 0%, #111524 100%);
-        border: 1px solid rgba(59, 130, 246, 0.4);
-        border-radius: var(--radius-xl);
-        padding: 1.4rem 1.6rem;
-        margin-bottom: 1.4rem;
-        box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), var(--shadow-glow);
-    }
-    .answer-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 1rem;
-        padding-bottom: 0.7rem;
-        border-bottom: 1px solid var(--border);
-    }
-    .answer-title-group {
-        display: flex;
-        align-items: center;
-        gap: 0.65rem;
-    }
-    .answer-title {
-        font-size: 0.8rem;
-        font-weight: 800;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--accent-cyan);
-    }
-    .answer-body {
-        color: var(--text);
-        font-size: 0.98rem;
-        line-height: 1.8;
-    }
-
-    /* Shadow Comparison Card */
-    .shadow-card {
-        background: linear-gradient(180deg, rgba(245, 158, 11, 0.09) 0%, #121624 100%);
-        border: 1px solid var(--warn-border);
-        border-radius: var(--radius-xl);
-        padding: 1.4rem 1.6rem;
-        margin-bottom: 1.4rem;
-        height: 100%;
-        box-shadow: var(--shadow-sm);
-    }
-    .shadow-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 1rem;
-        padding-bottom: 0.7rem;
-        border-bottom: 1px solid rgba(245, 158, 11, 0.2);
-    }
-    .shadow-title {
-        font-size: 0.8rem;
-        font-weight: 800;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--warn);
-    }
-
-    /* Human-Friendly Interactive Timeline Trace */
-    .timeline-container {
-        position: relative;
-        padding-left: 2.2rem;
-        margin: 1.2rem 0;
-    }
-    .timeline-container::before {
-        content: "";
-        position: absolute;
-        left: 16px;
-        top: 24px;
-        bottom: 24px;
-        width: 2px;
-        background: linear-gradient(180deg, var(--accent-cyan) 0%, var(--primary) 50%, var(--good) 100%);
-        opacity: 0.35;
-    }
-    .timeline-card {
-        position: relative;
-        background: var(--surface-card);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 1.1rem 1.3rem;
-        margin-bottom: 1rem;
-        transition: all 0.25s ease;
-        box-shadow: var(--shadow-sm);
-    }
-    .timeline-card:hover {
-        background: var(--surface-card-hover);
-        border-color: var(--border-strong);
-        transform: translateY(-1px);
-    }
-    .timeline-card::before {
-        content: "";
-        position: absolute;
-        left: -26px;
-        top: 22px;
-        width: 14px;
-        height: 14px;
-        border-radius: 50%;
-        background: var(--bg);
-        border: 3px solid var(--primary);
-        box-shadow: 0 0 10px var(--primary);
-        z-index: 2;
-    }
-    .timeline-card.success::before { border-color: var(--good); box-shadow: 0 0 10px var(--good); }
-    .timeline-card.warning::before { border-color: var(--warn); box-shadow: 0 0 10px var(--warn); }
-    .timeline-card.danger::before { border-color: var(--bad); box-shadow: 0 0 10px var(--bad); }
-    .timeline-card.purple::before { border-color: var(--purple); box-shadow: 0 0 10px var(--purple); }
-
-    .timeline-top-row {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 1rem;
-        margin-bottom: 0.5rem;
-    }
-    .timeline-title-area {
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
-    }
-    .step-counter {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 24px;
-        height: 24px;
-        border-radius: 6px;
-        background: var(--surface-sunken);
-        border: 1px solid var(--border-strong);
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.72rem;
-        font-weight: 700;
-        color: var(--text-secondary);
-    }
-    .timeline-step-title {
-        font-size: 0.88rem;
-        font-weight: 800;
-        letter-spacing: -0.01em;
-        color: var(--text);
-    }
-    .timeline-headline {
-        font-size: 0.8rem;
-        font-weight: 600;
-        color: var(--accent-cyan);
-        margin-top: 0.15rem;
-    }
-    .timeline-meta-group {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-    }
-    .timeline-badge {
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.68rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        padding: 0.2rem 0.55rem;
-        border-radius: var(--radius-sm);
-        background: var(--surface-sunken);
-        border: 1px solid var(--border);
-    }
-    .timeline-badge.success { color: var(--good); border-color: var(--good-border); background: var(--good-glow); }
-    .timeline-badge.warning { color: var(--warn); border-color: var(--warn-border); background: var(--warn-glow); }
-    .timeline-badge.danger { color: var(--bad); border-color: var(--bad-border); background: var(--bad-glow); }
-    .timeline-badge.purple { color: var(--purple); border-color: var(--purple-border); background: var(--purple-glow); }
-    .timeline-badge.info { color: var(--accent-cyan); border-color: rgba(14, 165, 233, 0.35); background: var(--accent-cyan-soft); }
-
-    .timeline-duration {
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.7rem;
-        color: var(--muted);
-    }
-    .timeline-narrative {
-        color: var(--text-secondary);
-        font-size: 0.88rem;
-        line-height: 1.6;
-        margin-top: 0.4rem;
-    }
-
-    /* Collapsible Technical Details inside Timeline */
-    details.timeline-details {
-        margin-top: 0.75rem;
-        border-top: 1px solid var(--border-subtle);
-        padding-top: 0.6rem;
-    }
-    details.timeline-details summary {
-        font-size: 0.76rem;
-        font-weight: 700;
-        color: var(--accent-cyan);
-        cursor: pointer;
-        user-select: none;
-        outline: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-    }
-    details.timeline-details summary:hover {
-        color: var(--primary);
-    }
-    .timeline-details-body {
-        margin-top: 0.6rem;
-        background: var(--surface-sunken);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        padding: 0.75rem 0.9rem;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.75rem;
-        color: var(--text-secondary);
-        line-height: 1.6;
-        word-break: break-word;
-        max-height: 250px;
-        overflow-y: auto;
-    }
-
-    /* Retrieved Chunk Cards */
-    .chunk-card {
-        background: var(--surface-card);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 1rem 1.25rem;
-        margin-bottom: 0.85rem;
-        transition: all 0.2s ease;
-    }
-    .chunk-card:hover {
-        background: var(--surface-card-hover);
-        border-color: var(--border-strong);
-    }
-    .chunk-meta-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 0.6rem;
-    }
-    .chunk-id-tag {
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.76rem;
-        font-weight: 700;
-        color: var(--accent-cyan);
-        background: var(--accent-cyan-soft);
-        padding: 0.2rem 0.6rem;
-        border-radius: var(--radius-sm);
-        border: 1px solid rgba(14, 165, 233, 0.28);
-    }
-    .chunk-sim-pill {
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.74rem;
-        font-weight: 700;
-        padding: 0.2rem 0.6rem;
-        border-radius: var(--radius-sm);
-        background: var(--surface-sunken);
-        border: 1px solid var(--border-strong);
-    }
-    .chunk-text-box {
-        color: var(--text-secondary);
-        font-size: 0.86rem;
-        line-height: 1.65;
-    }
-    .sim-bar-bg {
-        height: 5px;
-        background: var(--surface-sunken);
-        border-radius: 9999px;
-        margin-top: 0.75rem;
-        overflow: hidden;
-    }
-    .sim-bar-fill {
-        height: 100%;
-        border-radius: 9999px;
-    }
-
-    /* Web Result Cards */
-    .web-card {
-        background: var(--surface-card);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 1rem 1.2rem;
-        margin-bottom: 0.85rem;
-    }
-    .web-card-title {
-        font-size: 0.94rem;
-        font-weight: 700;
-        color: var(--primary);
-        margin-bottom: 0.4rem;
-    }
-    .web-card-snippet {
-        color: var(--text-secondary);
-        font-size: 0.84rem;
-        line-height: 1.6;
-        margin-bottom: 0.5rem;
-    }
-    .web-card-link {
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.74rem;
-        color: var(--muted);
-        text-decoration: none;
-        word-break: break-all;
-    }
-    .web-card-link:hover {
-        color: var(--accent-cyan);
-        text-decoration: underline;
-    }
-
-    /* Preset Test Prompts */
-    .preset-heading {
-        font-size: 0.72rem;
-        font-weight: 800;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: var(--muted);
-        margin: 0.8rem 0 0.5rem 0;
-    }
-
-    /* Native Streamlit Element Overrides */
-    .stTextInput input {
-        background: var(--surface-sunken) !important;
-        border: 1px solid var(--border-strong) !important;
-        color: var(--text) !important;
-        border-radius: var(--radius) !important;
-        font-size: 0.96rem !important;
-        padding: 0.8rem 1.1rem !important;
-    }
-    .stTextInput input:focus {
-        border-color: var(--primary) !important;
-        box-shadow: 0 0 0 3px var(--primary-glow) !important;
-    }
-
-    .stButton > button {
-        border-radius: var(--radius) !important;
-        font-weight: 700 !important;
-        font-size: 0.86rem !important;
-        transition: all 0.2s ease !important;
-    }
-
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 0.6rem;
-        border-bottom: 1px solid var(--border);
-        background: transparent;
-    }
-    .stTabs [data-baseweb="tab"] {
-        background: transparent !important;
-        border: none !important;
-        color: var(--muted) !important;
-        font-size: 0.84rem !important;
-        font-weight: 700 !important;
-        padding: 0.65rem 1.1rem !important;
-        border-radius: var(--radius) var(--radius) 0 0 !important;
-    }
-    .stTabs [aria-selected="true"] {
-        color: var(--accent-cyan) !important;
-        background: var(--surface-card) !important;
-        border-bottom: 2px solid var(--accent-cyan) !important;
-    }
-    .stTabs [data-baseweb="tab-highlight"],
-    .stTabs [data-baseweb="tab-border"] {
-        display: none !important;
-    }
-
-    /* Empty state card */
-    .empty-card {
-        text-align: center;
-        padding: 3.8rem 2.2rem;
-        border: 1px dashed var(--border-strong);
-        border-radius: var(--radius-xl);
-        background: rgba(17, 22, 36, 0.45);
-        margin: 1.5rem 0;
-    }
-    .empty-icon {
-        font-size: 2.8rem;
-        margin-bottom: 0.9rem;
-    }
-    .empty-heading {
-        font-size: 1.25rem;
-        font-weight: 800;
-        letter-spacing: -0.02em;
-        color: var(--text);
-        margin-bottom: 0.5rem;
-    }
-    .empty-desc {
-        color: var(--muted);
-        font-size: 0.92rem;
-        line-height: 1.65;
-        max-width: 550px;
-        margin: 0 auto;
-    }
+@media (max-width: 760px) {
+    .app-title { font-size: 2.1rem; }
+    .route-strip { flex-direction: column; }
+    .route-option { border-left: none; border-top: 1px solid var(--rule); }
+    .verdict { grid-template-columns: 1fr; }
+    .verdict-grade { font-size: 2.6rem; margin-bottom: 0.5rem; }
+    .fact { border-right: none; }
+}
 </style>
 """
 
@@ -1462,44 +839,44 @@ default_llm = HOSTED_LLM_MODEL if HOSTED else (pick_model(available_models, PREF
 
 # Sidebar Configuration
 with st.sidebar:
-    st.markdown("### ⚙️ Inference Models")
+    st.markdown("### Model")
     if HOSTED:
         llm_model = default_llm
-        st.caption(f"Hosted LLM: `{llm_model}`")
+        st.caption(f"Hosted model: {llm_model}")
     elif ollama_ok:
         llm_model = st.selectbox(
-            "Local LLM",
+            "Ollama model",
             available_models,
             index=available_models.index(default_llm) if default_llm in available_models else 0,
-            help="Select the local model running on your Ollama server for evaluation and synthesis.",
+            help="Used for grading, rewriting and answering.",
             key="select_llm_model",
         )
     else:
         llm_model = default_llm
-        st.warning("No Ollama models detected. Please run `ollama serve`.")
+        st.warning("No Ollama models found. Start Ollama with `ollama serve`.")
 
     embed_model = st.text_input(
-        "Embedding Model",
+        "Embedding model",
         value=DEFAULT_EMBED_MODEL,
         help="Embedding model used for vector representations (Ollama locally, fastembed when hosted).",
         key="input_embed_model",
     )
 
-    st.markdown("### 📂 Document Ingestion")
+    st.markdown("### Documents")
     uploaded_files = st.file_uploader(
-        "Upload PDF Files",
+        "Upload PDFs",
         type=["pdf"],
         accept_multiple_files=True,
-        help="Upload enterprise documents or policies to index.",
+        help="Text-based PDFs work best.",
         key="uploader_pdfs",
     )
 
-    sample_clicked = st.button("📄 Load Built-in Demo Policy", use_container_width=True, key="btn_sidebar_sample")
+    sample_clicked = st.button("Load the sample policy", use_container_width=True, key="btn_sidebar_sample")
 
-    st.markdown("### ✂️ Chunking Bounds")
+    st.markdown("### Chunking")
     col_c1, col_c2 = st.columns(2)
     with col_c1:
-        chunk_size = st.number_input("Chunk Size", min_value=150, max_value=2000, value=CHUNK_SIZE, step=50, key="num_chunk_size")
+        chunk_size = st.number_input("Chunk size", min_value=150, max_value=2000, value=CHUNK_SIZE, step=50, key="num_chunk_size")
     with col_c2:
         chunk_overlap = st.number_input("Overlap", min_value=0, max_value=500, value=CHUNK_OVERLAP, step=25, key="num_chunk_overlap")
 
@@ -1507,90 +884,75 @@ with st.sidebar:
         st.warning("Overlap clamped below chunk size.")
         chunk_overlap = max(0, chunk_size - 50)
 
-    st.markdown("### 🛡️ Pipeline Guardrails")
+    st.markdown("### Comparison")
     show_shadow = st.toggle(
-        "Enable Shadow Benchmark",
+        "Show the uncorrected answer",
         value=True,
-        help="Runs an unguided naive RAG pipeline alongside CRAG when context is Ambiguous or Incorrect, highlighting silent failures vs. healed outputs.",
+        help="When the grader rejects the passages, also show what plain RAG would have answered from them.",
         key="toggle_shadow_benchmark",
     )
 
-    st.markdown("### 🚀 Index Management")
-    process_clicked = st.button("Process & Build Vector Index", type="primary", use_container_width=True, key="btn_process_index")
+    st.markdown("### Index")
+    process_clicked = st.button("Build index from uploads", type="primary", use_container_width=True, key="btn_process_index")
 
     col_btn1, col_btn2 = st.columns(2)
     with col_btn1:
-        if st.button("Clear Index", use_container_width=True, key="btn_clear_index"):
+        if st.button("Clear index", use_container_width=True, key="btn_clear_index"):
             st.session_state.vector_store.clear()
             st.session_state.indexed_docs = []
             st.session_state.last_result = None
             st.rerun()
     with col_btn2:
-        if st.button("Clear Results", use_container_width=True, key="btn_clear_results"):
+        if st.button("Clear results", use_container_width=True, key="btn_clear_results"):
             st.session_state.last_result = None
             st.rerun()
 
     # Index Summary
-    st.markdown("### 📊 Index Statistics")
+    st.markdown("### Index contents")
     doc_count = len(st.session_state.indexed_docs)
     chunk_count = st.session_state.vector_store.size
-    st.caption(f"**Indexed Documents:** {doc_count} document(s)")
-    st.caption(f"**Total Vector Chunks:** {chunk_count} chunk(s)")
+    st.caption(f"{doc_count} document{'' if doc_count == 1 else 's'}")
+    st.caption(f"{chunk_count} chunk{'' if chunk_count == 1 else 's'}")
 
     if st.session_state.vector_store.sources:
-        with st.expander("Inspect Indexed Sources"):
+        with st.expander("Show sources"):
             for src, cnt in st.session_state.vector_store.sources.items():
                 st.write(f"- `{src}`: {cnt} chunks")
 
     if not _DDG_PKG:
-        st.error("DuckDuckGo package missing. Run: `pip install ddgs`")
+        st.error("Web search is unavailable. Install it with `pip install ddgs`.")
 
 
 # Quick Demo Loader Action
 if sample_clicked:
     chunks = chunk_text(SAMPLE_DOCUMENT_TEXT, SAMPLE_DOCUMENT_TITLE, chunk_size, chunk_overlap)
-    with st.spinner("Embedding built-in demo policy..."):
+    with st.spinner("Indexing the sample policy..."):
         st.session_state.vector_store.clear()
         st.session_state.vector_store.add_chunks(chunks, embed_model)
         st.session_state.indexed_docs = [SAMPLE_DOCUMENT_TITLE]
         st.session_state.last_result = None
-    st.success(f"Loaded demo document: '{SAMPLE_DOCUMENT_TITLE}' with {len(chunks)} chunks.")
+    st.success(f"Loaded the sample policy ({len(chunks)} chunks).")
     st.rerun()
 
 
-# Top Navigation / Hero Header
-status_cls = "online" if ollama_ok else "offline"
-if HOSTED:
-    status_txt = f"Hosted model ({llm_model})" if ollama_ok else "Hosted model not configured"
-else:
-    status_txt = f"Ollama Online ({llm_model})" if ollama_ok else "Ollama Disconnected"
-
+# Header
+model_line = (f"Running on <strong>{html.escape(llm_model)}</strong>" if ollama_ok
+              else "No model connected")
 st.markdown(
-    f'<div class="top-banner">'
-    f'<div class="brand-section">'
-    f'<div class="brand-shield">🛡️</div>'
-    f'<div>'
-    f'<h1 class="brand-title">Corrective RAG Studio</h1>'
-    f'<p class="brand-sub">Self-healing retrieval architecture · Evaluator gating, automated search fallback, and grounded synthesis</p>'
-    f'</div>'
-    f'</div>'
-    f'<div>'
-    f'<span class="badge-status {status_cls}">'
-    f'<span class="pulse-dot"></span>'
-    f'{status_txt}'
-    f'</span>'
-    f'</div>'
-    f'</div>',
+    '<h1 class="app-title">Corrective RAG</h1>'
+    '<p class="app-lede">Ask a question. Before answering, a grader checks whether the retrieved passages '
+    'actually cover it, then answers from your documents, the web, or both.</p>'
+    f'<p class="app-model">{model_line}</p>',
     unsafe_allow_html=True,
 )
 
 
 if not ollama_ok:
     if HOSTED:
-        st.error(f"🚨 {backend_error}")
+        st.error(backend_error)
     else:
         st.error(
-            "🚨 Cannot connect to Ollama service or no models are installed. "
+            "Cannot connect to Ollama, or no models are installed. "
             "Please launch `ollama serve` and pull a model such as `ollama pull llama3.2` and `ollama pull nomic-embed-text`."
         )
     st.stop()
@@ -1599,7 +961,7 @@ if not ollama_ok:
 # Document Ingestion Handler
 if process_clicked:
     if not uploaded_files:
-        st.warning("Please upload at least one PDF file or click 'Load Built-in Demo Policy' in the sidebar.")
+        st.warning("Upload at least one PDF, or load the sample policy.")
     else:
         all_chunks: List[Dict[str, Any]] = []
         indexed_names: List[str] = []
@@ -1620,12 +982,12 @@ if process_clicked:
         extract_progress.empty()
 
         if not all_chunks:
-            st.error("No extractable text found in uploaded documents.")
+            st.error("No text could be extracted from these PDFs. Scanned PDFs need OCR first.")
         else:
-            embed_progress = st.progress(0.0, text="Generating embeddings with Ollama...")
+            embed_progress = st.progress(0.0, text="Embedding chunks...")
 
             def _cb(done: int, total: int) -> None:
-                embed_progress.progress(done / total, text=f"Vectorizing chunk {done} of {total}...")
+                embed_progress.progress(done / total, text=f"Embedding chunk {done} of {total}...")
 
             st.session_state.vector_store.clear()
             try:
@@ -1638,168 +1000,66 @@ if process_clicked:
             embed_progress.empty()
             st.session_state.indexed_docs = indexed_names
             st.session_state.last_result = None
-            st.success(f"Successfully indexed {len(all_chunks)} chunks across {len(indexed_names)} documents.")
+            st.success(f"Indexed {len(all_chunks)} chunks from {len(indexed_names)} documents.")
             st.rerun()
 
 
 has_index = st.session_state.vector_store.size > 0
 
 
+ROUTE_NAMES = {"INTERNAL": "Documents only", "FUSED": "Documents and web", "EXTERNAL": "Web only"}
+
+
 def render_decision_flow(result: Optional[CRAGResult] = None):
-    """Renders the CRAG architectural flow diagram with active path illumination."""
-    active_grade = result.grade if result else ""
-    active_route = result.route if result else ""
-
-    node_c_cls = "correct active-path" if active_grade == "CORRECT" else ""
-    node_a_cls = "ambiguous active-path" if active_grade == "AMBIGUOUS" else ""
-    node_i_cls = "incorrect active-path" if active_grade == "INCORRECT" else ""
-
-    route_int_cls = "active-path" if active_route == "INTERNAL" else ""
-    route_fuse_cls = "active-path" if active_route == "FUSED" else ""
-    route_ext_cls = "active-path" if active_route == "EXTERNAL" else ""
-
-    html_code = (
-        f'<div class="arch-diagram-card">'
-        f'<div class="arch-diagram-title">'
-        f'<span>Dynamic CRAG Architecture Pipeline</span>'
-        f'<span>Active Route Strategy: <strong>{active_route or "STANDBY"}</strong></span>'
-        f'</div>'
-        f'<div class="arch-flow-row">'
-        f'<div class="flow-node {"active-path" if result else ""}">'
-        f'<div class="flow-node-step">01 / Input</div>'
-        f'<div class="flow-node-name">User Query</div>'
-        f'</div>'
-        f'<div class="flow-arrow">→</div>'
-        f'<div class="flow-node {"active-path" if result else ""}">'
-        f'<div class="flow-node-step">02 / Search</div>'
-        f'<div class="flow-node-name">Vector Retrieval</div>'
-        f'</div>'
-        f'<div class="flow-arrow">→</div>'
-        f'<div class="flow-node {node_c_cls} {node_a_cls} {node_i_cls}">'
-        f'<div class="flow-node-step">03 / Gate</div>'
-        f'<div class="flow-node-name">LLM Evaluator</div>'
-        f'</div>'
-        f'<div class="flow-arrow">→</div>'
-        f'<div class="flow-node {route_int_cls}">'
-        f'<div class="flow-node-step">04 / Direct</div>'
-        f'<div class="flow-node-name">Internal Grounded</div>'
-        f'</div>'
-        f'<div class="flow-arrow">/</div>'
-        f'<div class="flow-node {route_fuse_cls}">'
-        f'<div class="flow-node-step">04 / Hybrid</div>'
-        f'<div class="flow-node-name">Web + Doc Fused</div>'
-        f'</div>'
-        f'<div class="flow-arrow">/</div>'
-        f'<div class="flow-node {route_ext_cls}">'
-        f'<div class="flow-node-step">04 / Fallback</div>'
-        f'<div class="flow-node-name">External Web Only</div>'
-        f'</div>'
-        f'</div>'
-        f'</div>'
+    """The three possible routes, with the one this question took filled in."""
+    grade = result.grade if result else ""
+    route = result.route if result else ""
+    options = "".join(
+        f'<div class="route-option {"on " + html.escape(grade) if key == route else ""}">{name}</div>'
+        for key, name in ROUTE_NAMES.items()
     )
-    st.markdown(html_code, unsafe_allow_html=True)
+    label = "Route for this question" if result else "Possible routes"
+    st.markdown(f'<div class="route-strip"><div class="route-label">{label}</div>{options}</div>', unsafe_allow_html=True)
 
 
-def render_metrics_bar(result: CRAGResult):
-    grade_cls = "good" if result.grade == "CORRECT" else "warn" if result.grade == "AMBIGUOUS" else "bad"
-    route_cls = "good" if result.route == "INTERNAL" else "cyan" if result.route == "FUSED" else "purple"
-
+def render_verdict(result: CRAGResult):
     top_score = result.retrieved[0][1] if result.retrieved else 0.0
-
-    html_code = (
-        f'<div class="metric-grid">'
-        f'<div class="metric-card">'
-        f'<div class="metric-label">Evaluator Verdict</div>'
-        f'<div class="metric-value {grade_cls}">{html.escape(result.grade)}</div>'
+    reason = format_html_text(result.reasoning or "The grader gave no reason.")
+    st.markdown(
+        f'<div class="verdict">'
+        f'<div class="verdict-label">Grader verdict on the retrieved passages</div>'
+        f'<div class="verdict-grade {html.escape(result.grade)}">{html.escape(result.grade.capitalize())}</div>'
+        f'<div class="verdict-reason">{reason}</div>'
         f'</div>'
-        f'<div class="metric-card">'
-        f'<div class="metric-label">Routing Strategy</div>'
-        f'<div class="metric-value {route_cls}">{html.escape(result.route)}</div>'
-        f'</div>'
-        f'<div class="metric-card">'
-        f'<div class="metric-label">Passages / Top Match</div>'
-        f'<div class="metric-value">{len(result.retrieved)} <span style="font-size:0.8rem; color:var(--muted)">({top_score:.3f})</span></div>'
-        f'</div>'
-        f'<div class="metric-card">'
-        f'<div class="metric-label">Total Execution Time</div>'
-        f'<div class="metric-value cyan">{result.total_latency_s:.2f}s</div>'
-        f'</div>'
-        f'</div>'
+        f'<div class="facts">'
+        f'<div class="fact">Route <strong>{ROUTE_NAMES.get(result.route, html.escape(result.route))}</strong></div>'
+        f'<div class="fact"><strong>{len(result.retrieved)}</strong> passages, best match <strong>{top_score:.3f}</strong></div>'
+        f'<div class="fact">Total time <strong>{result.total_latency_s:.2f} s</strong></div>'
+        f'</div>',
+        unsafe_allow_html=True,
     )
-    st.markdown(html_code, unsafe_allow_html=True)
-
-
-def render_evaluator_card(result: CRAGResult):
-    route_desc = {
-        "INTERNAL": "Factually Grounded · Web Search Bypassed · Direct Synthesis",
-        "FUSED": "Partial Coverage · Query Rewritten · Internal + Web Fused",
-        "EXTERNAL": "Irrelevant / Missing Internal Data · Full Web Search Fallback",
-    }.get(result.route, result.route)
-
-    icon = "✅" if result.grade == "CORRECT" else "⚠️" if result.grade == "AMBIGUOUS" else "🚨"
-    reasoning_fmt = format_html_text(result.reasoning or "No detailed rationale provided by evaluator.")
-
-    html_code = (
-        f'<div class="eval-card {html.escape(result.grade)}">'
-        f'<div class="eval-header">'
-        f'<div class="eval-grade-pill">'
-        f'<span>{icon}</span>'
-        f'<span>Evaluation Gate: {html.escape(result.grade)}</span>'
-        f'</div>'
-        f'<div class="eval-route-badge">{html.escape(route_desc)}</div>'
-        f'</div>'
-        f'<div class="eval-reasoning">'
-        f'<strong>Evaluator Rationale:</strong> {reasoning_fmt}'
-        f'</div>'
-        f'</div>'
-    )
-    st.markdown(html_code, unsafe_allow_html=True)
 
 
 def render_human_trace_timeline(trace: List[TraceStep], container=None):
-    """Renders the human-friendly interactive investigation timeline cleanly without markdown code block breakouts."""
-    cards_html = []
+    """Renders each pipeline step as a numbered list item."""
+    items = []
     for step in trace:
-        dur_str = f"{step.latency_s:.2f}s" if step.latency_s > 0 else "instant"
-        tag_badge = (
-            f'<span class="timeline-badge {html.escape(step.badge_type)}">{html.escape(step.tag)}</span>'
-            if step.tag else ""
+        dur = f"{step.latency_s:.2f} s" if step.latency_s >= 0.01 else "under 0.01 s"
+        tag = f'<span class="tag {html.escape(step.badge_type)}">{html.escape(step.tag)}</span>' if step.tag else ""
+        details = (
+            f'<details><summary>Show evidence</summary><div>{format_html_text(step.details)}</div></details>'
+            if step.details else ""
         )
-
-        details_block = ""
-        if step.details:
-            details_fmt = format_html_text(step.details)
-            details_block = (
-                f'<details class="timeline-details">'
-                f'<summary>🔍 Inspect Technical Evidence &amp; Prompt Data</summary>'
-                f'<div class="timeline-details-body">{details_fmt}</div>'
-                f'</details>'
-            )
-
-        narrative_fmt = format_html_text(step.human_narrative)
-
-        card = (
-            f'<div class="timeline-card {html.escape(step.badge_type)}">'
-            f'<div class="timeline-top-row">'
-            f'<div class="timeline-title-area">'
-            f'<span class="step-counter">{step.step_num:02d}</span>'
-            f'<div>'
-            f'<div class="timeline-step-title">{html.escape(step.title)}</div>'
-            f'<div class="timeline-headline">{html.escape(step.headline)}</div>'
-            f'</div>'
-            f'</div>'
-            f'<div class="timeline-meta-group">'
-            f'{tag_badge}'
-            f'<span class="timeline-duration">⏱️ {dur_str}</span>'
-            f'</div>'
-            f'</div>'
-            f'<div class="timeline-narrative">{narrative_fmt}</div>'
-            f'{details_block}'
-            f'</div>'
+        items.append(
+            f'<li class="step">'
+            f'<div class="step-head"><span class="step-title">{html.escape(step.title)}</span>'
+            f'<span class="step-meta">{tag}{dur}</span></div>'
+            f'<div class="step-headline">{html.escape(step.headline)}</div>'
+            f'<div class="step-text">{format_html_text(step.human_narrative)}</div>'
+            f'{details}'
+            f'</li>'
         )
-        cards_html.append(card)
-
-    full_html = f'<div class="timeline-container">{"".join(cards_html)}</div>'
+    full_html = f'<ol class="steps">{"".join(items)}</ol>'
     if container is not None:
         container.markdown(full_html, unsafe_allow_html=True)
     else:
@@ -1809,35 +1069,33 @@ def render_human_trace_timeline(trace: List[TraceStep], container=None):
 if has_index:
     render_decision_flow(st.session_state.last_result)
 
-    # Preset Query Selector
-    st.markdown('<div class="preset-heading">💡 Evaluation Presets (Click to Test Decision Gateways):</div>', unsafe_allow_html=True)
+    st.markdown('<div class="examples-label">Try an example, or ask your own question</div>', unsafe_allow_html=True)
     col_p1, col_p2, col_p3 = st.columns(3)
     with col_p1:
-        if st.button("🎯 In-Scope: Data Retention Policy", use_container_width=True, help="Target: CORRECT · Grounded in internal chunks directly", key="btn_preset_correct"):
+        if st.button("In the policy: data retention", use_container_width=True, help="Expected verdict: Correct. Answered from the document.", key="btn_preset_correct"):
             st.session_state.active_query = "What is the exact data retention period for AI interactions and logs?"
             st.rerun()
     with col_p2:
-        if st.button("🔀 Partial Match: Permitted Models", use_container_width=True, help="Target: AMBIGUOUS · Fuses internal policy with live web search", key="btn_preset_ambiguous"):
+        if st.button("Partly in the policy: approved models", use_container_width=True, help="Expected verdict: Ambiguous. Answered from the document plus web results.", key="btn_preset_ambiguous"):
             st.session_state.active_query = "What models are permitted internally and what are the best practices for Llama 3.2 deployment?"
             st.rerun()
     with col_p3:
-        if st.button("🌐 Out-of-Scope: Apple Market Cap", use_container_width=True, help="Target: INCORRECT · Rejects internal docs, executes web search fallback", key="btn_preset_incorrect"):
+        if st.button("Not in the policy: Apple's market cap", use_container_width=True, help="Expected verdict: Incorrect. Answered from web results only.", key="btn_preset_incorrect"):
             st.session_state.active_query = "What is the current market cap of Apple and latest tech earnings news?"
             st.rerun()
 
-    # Query Input Form with Enter key support
     with st.form("crag_query_form", clear_on_submit=False):
         user_query = st.text_input(
-            "Enter your query",
+            "Your question",
             value=st.session_state.active_query,
-            placeholder="Ask a question about the document or an external topic...",
+            placeholder="Ask about the document, or about anything else",
             label_visibility="collapsed",
         )
         col_submit, col_hint = st.columns([1, 4])
         with col_submit:
-            submitted = st.form_submit_button("Run CRAG Pipeline", type="primary", use_container_width=True)
+            submitted = st.form_submit_button("Ask", type="primary", use_container_width=True)
         with col_hint:
-            st.caption("Press **Enter** or click to evaluate retrieval, assess sufficiency, and execute dynamic routing.")
+            st.caption("Press Enter to ask.")
 
     if submitted and user_query.strip() and HOSTED and st.session_state.get("query_count", 0) >= MAX_QUERIES_PER_SESSION:
         st.warning(f"This public demo allows {MAX_QUERIES_PER_SESSION} questions per session. Clone the repo to run it without limits.")
@@ -1855,7 +1113,7 @@ if has_index:
             live_steps.append(step)
             render_human_trace_timeline(live_steps, trace_slot)
 
-        with st.spinner("Executing Corrective RAG reasoning loop..."):
+        with st.spinner("Retrieving, grading and answering..."):
             res = run_crag(
                 query=user_query,
                 vector_store=st.session_state.vector_store,
@@ -1869,131 +1127,89 @@ if has_index:
         trace_slot.empty()
         st.rerun()
 
-    # Display Results View
     if st.session_state.last_result:
         res: CRAGResult = st.session_state.last_result
 
-        render_metrics_bar(res)
-        render_evaluator_card(res)
+        render_verdict(res)
 
-        # Primary Answers Section (Side-by-side if Shadow Mode triggered)
         if res.shadow_answer:
-            col_crag, col_shadow = st.columns(2)
+            col_crag, col_shadow = st.columns(2, gap="large")
             with col_crag:
-                crag_ans_fmt = format_html_text(res.answer)
                 st.markdown(
-                    f'<div class="answer-card">'
-                    f'<div class="answer-header">'
-                    f'<div class="answer-title-group">'
-                    f'<span style="font-size:1.1rem">🛡️</span>'
-                    f'<span class="answer-title">CRAG Self-Healed Answer</span>'
-                    f'</div>'
-                    f'<span class="eval-route-badge">Route: {html.escape(res.route)}</span>'
-                    f'</div>'
-                    f'<div class="answer-body">{crag_ans_fmt}</div>'
-                    f'</div>',
+                    f'<div class="compare"><h4>With grading</h4>'
+                    f'<p class="compare-note">Answered from: {ROUTE_NAMES.get(res.route, html.escape(res.route))}</p>'
+                    f'<div class="answer-text">{format_html_text(res.answer)}</div></div>',
                     unsafe_allow_html=True,
                 )
             with col_shadow:
-                shadow_ans_fmt = format_html_text(res.shadow_answer)
                 st.markdown(
-                    f'<div class="shadow-card">'
-                    f'<div class="shadow-header">'
-                    f'<div class="answer-title-group">'
-                    f'<span style="font-size:1.1rem">⚠️</span>'
-                    f'<span class="shadow-title">Standard RAG (Silent Failure Baseline)</span>'
-                    f'</div>'
-                    f'<span class="eval-route-badge" style="color:var(--warn)">Unguided Naive</span>'
-                    f'</div>'
-                    f'<div class="answer-body" style="color:var(--text-secondary)">{shadow_ans_fmt}</div>'
-                    f'</div>',
+                    f'<div class="compare uncorrected"><h4>Without grading</h4>'
+                    f'<p class="compare-note">Plain RAG, answered from the same weak passages</p>'
+                    f'<div class="answer-text">{format_html_text(res.shadow_answer)}</div></div>',
                     unsafe_allow_html=True,
                 )
         else:
-            ans_fmt = format_html_text(res.answer)
             st.markdown(
-                f'<div class="answer-card">'
-                f'<div class="answer-header">'
-                f'<div class="answer-title-group">'
-                f'<span style="font-size:1.1rem">🛡️</span>'
-                f'<span class="answer-title">CRAG Synthesized Response</span>'
-                f'</div>'
-                f'<span class="eval-route-badge">Route: {html.escape(res.route)}</span>'
-                f'</div>'
-                f'<div class="answer-body">{ans_fmt}</div>'
-                f'</div>',
+                f'<div class="answer"><h4>Answer</h4><div class="answer-text">{format_html_text(res.answer)}</div></div>',
                 unsafe_allow_html=True,
             )
 
-        # Multi-tab Deep Dive Workspace
+        st.markdown("<div style='height:1.5rem'></div>", unsafe_allow_html=True)
         tab_trace, tab_chunks, tab_rewrite, tab_context, tab_json = st.tabs([
-            "⏱️ Execution Narrative & Trace",
-            "🧩 Retrieved Passages",
-            "🌐 Query Rewrite & Search",
-            "📄 Grounded Context",
-            "🔍 JSON Audit Export",
+            "Steps",
+            "Retrieved passages",
+            "Web search",
+            "Context sent to the model",
+            "JSON export",
         ])
 
         with tab_trace:
-            st.markdown("**Step-by-Step CRAG Execution Narrative:**")
             render_human_trace_timeline(res.trace)
 
         with tab_chunks:
             if res.retrieved:
-                st.markdown(f"**Top {len(res.retrieved)} Cosine Similarity Matches:**")
                 for chunk, score in res.retrieved:
                     pct = max(0.0, min(100.0, score * 100))
-                    bar_color = "var(--good)" if score >= 0.7 else "var(--primary)" if score >= 0.4 else "var(--muted)"
-                    chunk_text_fmt = format_html_text(chunk.get('text', ''))
-                    
                     st.markdown(
-                        f'<div class="chunk-card">'
-                        f'<div class="chunk-meta-row">'
-                        f'<span class="chunk-id-tag">{html.escape(chunk.get("chunk_id", "chunk"))}</span>'
-                        f'<span class="chunk-sim-pill" style="color:{bar_color}">Score: {score:.4f}</span>'
-                        f'</div>'
-                        f'<div class="chunk-text-box">{chunk_text_fmt}</div>'
-                        f'<div class="sim-bar-bg">'
-                        f'<div class="sim-bar-fill" style="width:{pct:.1f}%; background:{bar_color};"></div>'
-                        f'</div>'
+                        f'<div class="row-item">'
+                        f'<div class="row-meta"><span>{html.escape(chunk.get("chunk_id", "chunk"))}</span><span>Similarity {score:.3f}</span></div>'
+                        f'<div class="row-text">{format_html_text(chunk.get("text", ""))}</div>'
+                        f'<div class="score-bar"><div style="width:{pct:.1f}%"></div></div>'
                         f'</div>',
                         unsafe_allow_html=True,
                     )
             else:
-                st.info("No internal chunks retrieved for this query.")
+                st.info("No passages were retrieved for this question.")
 
         with tab_rewrite:
             col_rw1, col_rw2 = st.columns(2)
             with col_rw1:
-                st.markdown("**Original User Query:**")
-                st.info(res.query)
+                st.markdown("**Your question**")
+                st.write(res.query)
             with col_rw2:
-                st.markdown("**Search-Engine Rewritten Query:**")
+                st.markdown("**Search query sent to the web**")
                 if res.rewritten_query:
-                    st.success(f"`{res.rewritten_query}`")
+                    st.write(res.rewritten_query)
                 else:
-                    st.caption("No rewrite needed (internal grade was CORRECT).")
+                    st.caption("No web search. The grader marked the passages Correct.")
 
             if res.raw_web_items:
-                st.markdown(f"**External Search Results ({len(res.raw_web_items)} items):**")
                 for item in res.raw_web_items:
                     url = item.get("url", "")
-                    link_html = f'<a href="{html.escape(url)}" target="_blank" class="web-card-link">🔗 {html.escape(url)}</a>' if url else ""
-                    snippet_fmt = format_html_text(item.get('body', ''))
+                    link_html = f'<a class="row-link" href="{html.escape(url)}" target="_blank" rel="noopener">{html.escape(url)}</a>' if url else ""
                     st.markdown(
-                        f'<div class="web-card">'
-                        f'<div class="web-card-title">{html.escape(item.get("title", "Web Result"))}</div>'
-                        f'<div class="web-card-snippet">{snippet_fmt}</div>'
+                        f'<div class="row-item">'
+                        f'<div class="row-title">{html.escape(item.get("title", "Web result"))}</div>'
+                        f'<div class="row-text">{format_html_text(item.get("body", ""))}</div>'
                         f'{link_html}'
                         f'</div>',
                         unsafe_allow_html=True,
                     )
             elif res.web_results:
-                st.text_area("External Results Text", res.web_results, height=200)
+                st.text_area("Web results", res.web_results, height=200)
 
         with tab_context:
-            st.markdown("**Full Grounded Context Injected into Prompt:**")
-            st.text_area("Synthesizer Context", res.final_context or "(Empty context)", height=280)
+            st.text_area("Context sent to the model", res.final_context or "(No context)", height=280)
 
         with tab_json:
             audit_dict = {
@@ -2012,7 +1228,7 @@ if has_index:
             }
             st.json(audit_dict)
             st.download_button(
-                "📥 Download Audit Trail (.json)",
+                "Download JSON",
                 data=json.dumps(audit_dict, indent=2),
                 file_name="crag_audit_trace.json",
                 mime="application/json",
@@ -2020,24 +1236,18 @@ if has_index:
             )
 
 else:
-    # Empty State Display
     st.markdown(
-        '<div class="empty-card">'
-        '<div class="empty-icon">🛡️</div>'
-        '<div class="empty-heading">Corrective RAG (CRAG) Studio Active</div>'
-        '<div class="empty-desc">'
-        'Evaluate retrieval sufficiency before generating. If documents lack coverage, '
-        'the pipeline rewrites the query and falls back to live web search to eliminate hallucinations. '
-        'Upload PDF documents using the sidebar, or click below to test immediately with the Acme Corp policy.'
-        '</div>'
+        '<div class="empty">'
+        '<h2>Load a document to start</h2>'
+        '<p>Use the sample AI policy from a fictional company, Acme Corp, or upload your own PDFs in the sidebar.</p>'
         '</div>',
         unsafe_allow_html=True,
     )
-    col_demo_c, _ = st.columns([2, 3])
+    col_demo_c, _ = st.columns([1, 3])
     with col_demo_c:
-        if st.button("⚡ Click Here to Instantly Load Demo Document", type="primary", use_container_width=True, key="btn_load_demo_empty"):
+        if st.button("Load the sample policy", type="primary", use_container_width=True, key="btn_load_demo_empty"):
             chunks = chunk_text(SAMPLE_DOCUMENT_TEXT, SAMPLE_DOCUMENT_TITLE, chunk_size, chunk_overlap)
-            with st.spinner("Indexing demo policy..."):
+            with st.spinner("Indexing the sample policy..."):
                 st.session_state.vector_store.clear()
                 st.session_state.vector_store.add_chunks(chunks, embed_model)
                 st.session_state.indexed_docs = [SAMPLE_DOCUMENT_TITLE]
