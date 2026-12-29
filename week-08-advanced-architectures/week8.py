@@ -56,7 +56,7 @@ LLM_BACKEND = _cfg("LLM_BACKEND", "ollama").strip().lower()
 HOSTED = LLM_BACKEND == "openai"
 LLM_BASE_URL = _cfg("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 LLM_API_KEY = _cfg("LLM_API_KEY", "")
-HOSTED_LLM_MODEL = _cfg("LLM_MODEL", "llama-3.1-8b-instant")
+HOSTED_LLM_MODEL = _cfg("LLM_MODEL", "openai/gpt-oss-20b")
 HOSTED_EMBED_MODEL = _cfg("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 MAX_QUERIES_PER_SESSION = int(_cfg("MAX_QUERIES_PER_SESSION", "20"))
 
@@ -1129,10 +1129,20 @@ if has_index:
 
     if st.session_state.last_result:
         res: CRAGResult = st.session_state.last_result
+        model_failed = (res.reasoning or "").startswith("Grader failed") or (res.answer or "").startswith("Generation failed")
 
-        render_verdict(res)
+        if model_failed:
+            detail = res.reasoning if (res.reasoning or "").startswith("Grader failed") else res.answer
+            st.error(
+                f"The model call failed, so there is no verdict or answer for this question. {detail}\n\n"
+                "If you run this app, check the LLM_MODEL and LLM_API_KEY settings."
+            )
+        else:
+            render_verdict(res)
 
-        if res.shadow_answer:
+        if model_failed:
+            pass
+        elif res.shadow_answer:
             col_crag, col_shadow = st.columns(2, gap="large")
             with col_crag:
                 st.markdown(
