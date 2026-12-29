@@ -98,6 +98,13 @@ def format_html_text(text: Any) -> str:
     return html.escape(str(text)).replace("\n", "<br>")
 
 
+def format_answer(text: Any) -> str:
+    """Like format_html_text, but keeps the model's **bold** and `code` markup."""
+    out = format_html_text(text)
+    out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+    return re.sub(r"`([^`<]+)`", r"<code>\1</code>", out)
+
+
 @st.cache_resource(show_spinner=False)
 def _openai_client():
     from openai import OpenAI
@@ -1148,19 +1155,19 @@ if has_index:
                 st.markdown(
                     f'<div class="compare"><h4>With grading</h4>'
                     f'<p class="compare-note">Answered from: {ROUTE_NAMES.get(res.route, html.escape(res.route))}</p>'
-                    f'<div class="answer-text">{format_html_text(res.answer)}</div></div>',
+                    f'<div class="answer-text">{format_answer(res.answer)}</div></div>',
                     unsafe_allow_html=True,
                 )
             with col_shadow:
                 st.markdown(
                     f'<div class="compare uncorrected"><h4>Without grading</h4>'
                     f'<p class="compare-note">Plain RAG, answered from the same weak passages</p>'
-                    f'<div class="answer-text">{format_html_text(res.shadow_answer)}</div></div>',
+                    f'<div class="answer-text">{format_answer(res.shadow_answer)}</div></div>',
                     unsafe_allow_html=True,
                 )
         else:
             st.markdown(
-                f'<div class="answer"><h4>Answer</h4><div class="answer-text">{format_html_text(res.answer)}</div></div>',
+                f'<div class="answer"><h4>Answer</h4><div class="answer-text">{format_answer(res.answer)}</div></div>',
                 unsafe_allow_html=True,
             )
 
