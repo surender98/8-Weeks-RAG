@@ -102,6 +102,7 @@ def format_answer(text: Any) -> str:
     """Like format_html_text, but keeps the model's **bold** and `code` markup."""
     out = format_html_text(text)
     out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+    out = re.sub(r"(?<![\w*])\*(?=\S)([^*<]+?)(?<=\S)\*(?![\w*])", r"<em>\1</em>", out)
     return re.sub(r"`([^`<]+)`", r"<code>\1</code>", out)
 
 
