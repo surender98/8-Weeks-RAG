@@ -18,7 +18,7 @@ USER user
 
 ENV LLM_BACKEND=openai \
     LLM_BASE_URL=https://api.groq.com/openai/v1 \
-    LLM_MODEL=llama-3.1-8b-instant \
+    LLM_MODEL=openai/gpt-oss-20b \
     MAX_QUERIES_PER_SESSION=20
 
 EXPOSE 8501
