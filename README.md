@@ -64,7 +64,14 @@ docker build -t crag-studio .
 docker run -p 8501:8501 -e LLM_API_KEY=your_key crag-studio
 ```
 
-`deploy/huggingface-space/` holds the two files for a free Hugging Face Space that builds straight from this repo.
+**Free hosting on Streamlit Community Cloud.** Create an app from this repo with main file `week-08-advanced-architectures/week8.py` and Python 3.11. Under Advanced settings, add these secrets:
+
+```toml
+LLM_BACKEND = "openai"
+LLM_API_KEY = "your_key"
+```
+
+`deploy/huggingface-space/` holds a Dockerfile and Space card for Hugging Face Spaces, which now need a paid plan for Docker apps.
 
 ## Week-specific notes
 
@@ -99,6 +106,6 @@ The cache holds up to 500 entries for one hour each, evicts the least recently u
 
 ## Next steps
 
-- Host the week 8 demo on Hugging Face Spaces
+- Host the week 8 demo on Streamlit Community Cloud
 - Package week 7 with Docker
 - Publish a results table from the week 4 evaluation suite
