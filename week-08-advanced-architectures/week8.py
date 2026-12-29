@@ -41,13 +41,24 @@ except ImportError:
 # LLM_BACKEND=ollama (default): everything runs locally through Ollama.
 # LLM_BACKEND=openai: chat goes to any OpenAI-compatible API (Groq, OpenRouter, ...)
 #   and embeddings run on CPU with fastembed, so the app can be hosted without a GPU.
-LLM_BACKEND = os.getenv("LLM_BACKEND", "ollama").strip().lower()
+def _cfg(name: str, default: str = "") -> str:
+    """Read a setting from the environment, then from Streamlit secrets."""
+    value = os.getenv(name)
+    if value:
+        return value
+    try:
+        return str(st.secrets.get(name, default))
+    except Exception:
+        return default
+
+
+LLM_BACKEND = _cfg("LLM_BACKEND", "ollama").strip().lower()
 HOSTED = LLM_BACKEND == "openai"
-LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
-LLM_API_KEY = os.getenv("LLM_API_KEY", "")
-HOSTED_LLM_MODEL = os.getenv("LLM_MODEL", "llama-3.1-8b-instant")
-HOSTED_EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
-MAX_QUERIES_PER_SESSION = int(os.getenv("MAX_QUERIES_PER_SESSION", "20"))
+LLM_BASE_URL = _cfg("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+LLM_API_KEY = _cfg("LLM_API_KEY", "")
+HOSTED_LLM_MODEL = _cfg("LLM_MODEL", "llama-3.1-8b-instant")
+HOSTED_EMBED_MODEL = _cfg("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+MAX_QUERIES_PER_SESSION = int(_cfg("MAX_QUERIES_PER_SESSION", "20"))
 
 DEFAULT_EMBED_MODEL = HOSTED_EMBED_MODEL if HOSTED else "nomic-embed-text"
 PREFERRED_LLM = ["llama3.2", "llama3.1", "llama3", "mistral", "qwen2.5", "phi3"]
