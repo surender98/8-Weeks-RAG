@@ -41,15 +41,30 @@ pip install -r requirements.txt
 streamlit run week1.py
 ```
 
-Weeks 4, 5 and 8 have no `requirements.txt` yet. Install these instead:
-
-| Week | Packages |
-| --- | --- |
-| 4 | `pip install ollama` |
-| 5 | `pip install ollama numpy streamlit pypdf` |
-| 8 | `pip install ollama numpy streamlit pypdf ddgs` |
-
 Sample documents are included: `week-01-rag-fundamentals/iso27001.pdf` and the policy, handbook and report PDFs in `week-03-reranking-metadata/sample_docs/`.
+
+## Run week 8 without Ollama
+
+Week 8 can also use a hosted, OpenAI-compatible model (Groq, OpenRouter and others) with CPU embeddings from fastembed, so it runs on a free server with no GPU. Set these environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `LLM_BACKEND` | `ollama` | Set to `openai` to use a hosted model |
+| `LLM_API_KEY` | none | API key for the hosted model |
+| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Any OpenAI-compatible endpoint |
+| `LLM_MODEL` | `llama-3.1-8b-instant` | Model name at that endpoint |
+| `EMBED_MODEL` | `BAAI/bge-small-en-v1.5` | fastembed embedding model |
+| `MAX_QUERIES_PER_SESSION` | `20` | Question limit per browser session in hosted mode |
+
+With Docker:
+
+```bash
+cd week-08-advanced-architectures
+docker build -t crag-studio .
+docker run -p 8501:8501 -e LLM_API_KEY=your_key crag-studio
+```
+
+`deploy/huggingface-space/` holds the two files for a free Hugging Face Space that builds straight from this repo.
 
 ## Week-specific notes
 
@@ -84,6 +99,6 @@ The cache holds up to 500 entries for one hour each, evicts the least recently u
 
 ## Next steps
 
-- Add `requirements.txt` for weeks 4, 5 and 8
-- Package week 7 and week 8 with Docker and host a public demo
+- Host the week 8 demo on Hugging Face Spaces
+- Package week 7 with Docker
 - Publish a results table from the week 4 evaluation suite
